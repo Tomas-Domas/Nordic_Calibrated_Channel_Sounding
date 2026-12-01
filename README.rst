@@ -1,14 +1,10 @@
 .. _channel_sounding_ras_initiator:
 
-Bluetooth: Channel Sounding Initiator with Ranging Requestor
-############################################################
+.. ncs-sample::
+   :title: Bluetooth: Channel Sounding Initiator with Ranging Requestor
 
-.. contents::
-   :local:
-   :depth: 2
-
-This sample demonstrates how to use the ranging service to request ranging data from a server.
-Distance estimates are then computed from the ranging data and logged to the terminal.
+   This sample demonstrates how to use the ranging service to request ranging data from a server.
+   Distance estimates are then computed from the ranging data and logged to the terminal.
 
 Requirements
 ************
@@ -87,19 +83,19 @@ Dependencies
 This sample uses the following |NCS| libraries:
 
 * :ref:`dk_buttons_and_leds_readme`
-* :file:`include/bluetooth/gatt_dm.h`
-* :file:`include/bluetooth/services/ras.h`
+* :ncs-file:`/include/bluetooth/gatt_dm.h`
+* :ncs-file:`/include/bluetooth/services/ras.h`
 
 This sample uses the following Zephyr libraries:
 
-* :file:`include/sys/printk.h`
-* :file:`include/zephyr/types.h`
+* :ncs-file:`zephyr:/include/zephyr/sys/printk.h`
+* :ncs-file:`zephyr:/include/zephyr/types.h`
 * :ref:`zephyr:kernel_api`:
 
-  * :file:`include/kernel.h`
+  * :ncs-file:`zephyr:/include/zephyr/kernel.h`
 
 * :ref:`zephyr:bluetooth_api`:
 
-* :file:`include/bluetooth/bluetooth.h`
-* :file:`include/bluetooth/conn.h`
-* :file:`include/bluetooth/cs.h`
+  * :ncs-file:`zephyr:/include/zephyr/bluetooth/bluetooth.h`
+  * :ncs-file:`zephyr:/include/zephyr/bluetooth/conn.h`
+  * :ncs-file:`zephyr:/include/zephyr/bluetooth/cs.h`

@@ -14,6 +14,7 @@
 #include <zephyr/types.h>
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/sys/reboot.h>
+#include <zephyr/bluetooth/bluetooth.h>
 #include <zephyr/bluetooth/cs.h>
 #include <zephyr/bluetooth/gatt.h>
 #include <zephyr/bluetooth/conn.h>
@@ -29,6 +30,7 @@ LOG_MODULE_REGISTER(app_main, LOG_LEVEL_INF);
 
 #define CON_STATUS_LED DK_LED1
 
+#define REFLECTOR_NAME "Nordic CS Reflector"
 #define CS_CONFIG_ID 0
 
 #if defined(CONFIG_SAMPLE_RAS_INITIATOR_STEP_MODE_2_SUB_MODE_1)
@@ -199,8 +201,8 @@ static void extract_pcts(cs_de_report_t *p_report, uint8_t channel_index,
 	for (uint8_t tone_index = 0; tone_index < p_report->n_ap; tone_index++) {
 		int antenna_path = bt_le_cs_get_antenna_path(p_report->n_ap,
 							     antenna_permutation_index, tone_index);
-		if (antenna_path < 0) {
-			LOG_WRN("Invalid antenna path.");
+		if (antenna_path < 0 || antenna_path > MAX_AP) {
+			LOG_WRN("Invalid antenna path: %d", antenna_path);
 			return;
 		}
 
@@ -390,6 +392,8 @@ static void ranging_data_cb(struct bt_conn *conn, uint16_t ranging_counter, int 
 
 static void subevent_result_cb(struct bt_conn *conn, struct bt_conn_le_cs_subevent_result *result)
 {
+	ARG_UNUSED(conn);
+
 	if (dropped_ranging_counter == result->header.procedure_counter) {
 		return;
 	}
@@ -440,6 +444,7 @@ static void subevent_result_cb(struct bt_conn *conn, struct bt_conn_le_cs_subeve
 
 static void ranging_data_ready_cb(struct bt_conn *conn, uint16_t ranging_counter)
 {
+	ARG_UNUSED(conn);
 	LOG_DBG("Ranging data ready %i", ranging_counter);
 
 	if (ranging_counter == most_recent_local_ranging_counter) {
@@ -457,12 +462,15 @@ static void ranging_data_ready_cb(struct bt_conn *conn, uint16_t ranging_counter
 
 static void ranging_data_overwritten_cb(struct bt_conn *conn, uint16_t ranging_counter)
 {
+	ARG_UNUSED(conn);
 	LOG_INF("Ranging data overwritten %i", ranging_counter);
 }
 
 static void mtu_exchange_cb(struct bt_conn *conn, uint8_t err,
 			    struct bt_gatt_exchange_params *params)
 {
+	ARG_UNUSED(params);
+
 	if (err) {
 		LOG_ERR("MTU exchange failed (err %d)", err);
 		return;
@@ -474,6 +482,8 @@ static void mtu_exchange_cb(struct bt_conn *conn, uint8_t err,
 
 static void discovery_completed_cb(struct bt_gatt_dm *dm, void *context)
 {
+	ARG_UNUSED(context);
+
 	int err;
 
 	LOG_INF("The discovery procedure succeeded");
@@ -497,12 +507,18 @@ static void discovery_completed_cb(struct bt_gatt_dm *dm, void *context)
 
 static void discovery_service_not_found_cb(struct bt_conn *conn, void *context)
 {
+	ARG_UNUSED(conn);
+	ARG_UNUSED(context);
+
 	LOG_INF("The service could not be found during the discovery, disconnecting");
 	bt_conn_disconnect(connection, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
 }
 
 static void discovery_error_found_cb(struct bt_conn *conn, int err, void *context)
 {
+	ARG_UNUSED(conn);
+	ARG_UNUSED(context);
+
 	LOG_INF("The discovery procedure failed (err %d)", err);
 	bt_conn_disconnect(connection, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
 }
@@ -532,6 +548,8 @@ static void security_changed(struct bt_conn *conn, bt_security_t level, enum bt_
 static bool le_param_req(struct bt_conn *conn, struct bt_le_conn_param *param)
 {
 	/* Ignore peer parameter preferences. */
+	ARG_UNUSED(conn);
+	ARG_UNUSED(param);
 	return false;
 }
 
@@ -570,10 +588,11 @@ static void remote_capabilities_cb(struct bt_conn *conn,
 				   struct bt_conn_le_cs_capabilities *params)
 {
 	ARG_UNUSED(conn);
-	ARG_UNUSED(params);
 
 	if (status == BT_HCI_ERR_SUCCESS) {
 		LOG_INF("CS capability exchange completed.");
+		LOG_INF("Remote antennas: %u, remote max antenna paths: %u",
+			params->num_antennas_supported, params->max_antenna_paths_supported);
 		k_sem_give(&sem_remote_capabilities_obtained);
 	} else {
 		LOG_WRN("CS capability exchange failed. (HCI status 0x%02x)", status);
@@ -598,7 +617,8 @@ static void config_create_cb(struct bt_conn *conn, uint8_t status,
 		const char *chsel_type_str[3] = {"Algorithm #3b", "Algorithm #3c", "Invalid"};
 		const char *ch3c_shape_str[3] = {"Hat shape", "X shape", "Invalid"};
 
-		uint8_t mode_idx = config->mode > 0 && config->mode < 4 ? config->mode : 4;
+		uint8_t main_mode = BT_CONN_LE_CS_MODE_MAIN_MODE_PART(config->mode);
+		uint8_t submode_mode = BT_CONN_LE_CS_MODE_SUB_MODE_PART(config->mode);
 		uint8_t role_idx = MIN(config->role, 2);
 		uint8_t rtt_type_idx = MIN(config->rtt_type, 7);
 		uint8_t phy_idx = config->cs_sync_phy > 0 && config->cs_sync_phy < 4
@@ -609,7 +629,8 @@ static void config_create_cb(struct bt_conn *conn, uint8_t status,
 
 		LOG_INF("CS config creation complete.\n"
 			" - id: %u\n"
-			" - mode: %s\n"
+			" - main_mode: %s\n"
+			" - submode_mode: %s\n"
 			" - min_main_mode_steps: %u\n"
 			" - max_main_mode_steps: %u\n"
 			" - main_mode_repetition: %u\n"
@@ -626,7 +647,7 @@ static void config_create_cb(struct bt_conn *conn, uint8_t status,
 			" - t_fcs_time_us: %u\n"
 			" - t_pm_time_us: %u\n"
 			" - channel_map: 0x%08X%08X%04X\n",
-			config->id, mode_str[mode_idx],
+			config->id, mode_str[main_mode], mode_str[submode_mode],
 			config->min_main_mode_steps, config->max_main_mode_steps,
 			config->main_mode_repetition, config->mode_0_steps, role_str[role_idx],
 			rtt_type_str[rtt_type_idx], phy_str[phy_idx],
@@ -689,6 +710,8 @@ static void procedure_enable_cb(struct bt_conn *conn,
 
 void ras_features_read_cb(struct bt_conn *conn, uint32_t feature_bits, int err)
 {
+	ARG_UNUSED(conn);
+
 	if (err) {
 		LOG_WRN("Error while reading RAS feature bits (err %d)", err);
 	} else {
@@ -702,6 +725,7 @@ void ras_features_read_cb(struct bt_conn *conn, uint32_t feature_bits, int err)
 static void scan_filter_match(struct bt_scan_device_info *device_info,
 			      struct bt_scan_filter_match *filter_match, bool connectable)
 {
+	ARG_UNUSED(filter_match);
 	char addr[BT_ADDR_LE_STR_LEN];
 
 	bt_addr_le_to_str(device_info->recv_info->addr, addr, sizeof(addr));
@@ -711,6 +735,7 @@ static void scan_filter_match(struct bt_scan_device_info *device_info,
 
 static void scan_connecting_error(struct bt_scan_device_info *device_info)
 {
+	ARG_UNUSED(device_info);
 	int err;
 
 	LOG_INF("Connecting failed, restarting scanning");
@@ -724,6 +749,8 @@ static void scan_connecting_error(struct bt_scan_device_info *device_info)
 
 static void scan_connecting(struct bt_scan_device_info *device_info, struct bt_conn *conn)
 {
+	ARG_UNUSED(device_info);
+	ARG_UNUSED(conn);
 	LOG_INF("Connecting");
 }
 
@@ -738,13 +765,19 @@ static int scan_init(struct bt_scan_init_param *p_param)
 
 	err = bt_scan_filter_add(BT_SCAN_FILTER_TYPE_UUID, BT_UUID_RANGING_SERVICE);
 	if (err) {
-		LOG_ERR("Scanning filters cannot be set (err %d)", err);
+		LOG_ERR("Scanning filter for UUID cannot be set (err %d)", err);
 		return err;
 	}
 
-	err = bt_scan_filter_enable(BT_SCAN_UUID_FILTER, false);
+	err = bt_scan_filter_add(BT_SCAN_FILTER_TYPE_NAME, REFLECTOR_NAME);
 	if (err) {
-		LOG_ERR("Filters cannot be turned on (err %d)", err);
+		LOG_ERR("Scanning filter for name cannot be set (err %d)", err);
+		return err;
+	}
+
+	err = bt_scan_filter_enable(BT_SCAN_UUID_FILTER | BT_SCAN_NAME_FILTER, true);
+	if (err) {
+		LOG_ERR("Scan filters cannot be turned on (err %d)", err);
 		return err;
 	}
 
@@ -779,6 +812,63 @@ static void cs_config_get(struct bt_le_cs_create_config_params *config_params)
 	config_params->channel_selection_type = BT_CONN_LE_CS_CHSEL_TYPE_3B;
 	config_params->ch3c_shape = BT_CONN_LE_CS_CH3C_SHAPE_HAT;
 	config_params->ch3c_jump = 2;
+}
+
+/* Linear calibration of each distance estimate: calibrated = a * measured + b, where
+ * w is the weight (inverse leave-one-out error variance) used to combine the calibrated
+ * values. Fitted on cs-range-raw-2026-11-24.csv: DK initiator and nRF54L15 Tag reflector
+ * in A1_B2, floor and raised runs pooled, 28 tape marks from 0.05 m to 8.76 m.
+ * Refit these if the hardware, antennas or environment change.
+ */
+struct cs_cal_term {
+	float a;
+	float b;
+	float w;
+};
+
+static const struct cs_cal_term cal_ifft_p0 = {0.71956f, -0.69169f, 0.29096f};
+static const struct cs_cal_term cal_phase_slope_p0 = {0.56798f, -0.80241f, 0.20930f};
+static const struct cs_cal_term cal_ifft_p1 = {0.71482f, -0.43640f, 0.21213f};
+static const struct cs_cal_term cal_phase_slope_p1 = {0.57614f, -0.91141f, 0.28761f};
+
+static void cal_accumulate(float measured, const struct cs_cal_term *cal, float *sum,
+			   float *weight_sum, uint8_t *used)
+{
+	if (!isfinite(measured)) {
+		return;
+	}
+
+	*sum += cal->w * fmaxf(cal->a * measured + cal->b, 0.0f);
+	*weight_sum += cal->w;
+	(*used)++;
+}
+
+static void calibrated_distance_print(void)
+{
+	float sum = 0.0f;
+	float weight_sum = 0.0f;
+	uint8_t used = 0;
+
+	if (distance_estimate_buffers[0].num_valid != 0) {
+		cs_de_dist_estimates_t d0 = get_distance(0);
+
+		cal_accumulate(d0.ifft, &cal_ifft_p0, &sum, &weight_sum, &used);
+		cal_accumulate(d0.phase_slope, &cal_phase_slope_p0, &sum, &weight_sum, &used);
+	}
+
+	if (MAX_AP > 1 && distance_estimate_buffers[MAX_AP > 1 ? 1 : 0].num_valid != 0) {
+		cs_de_dist_estimates_t d1 = get_distance(1);
+
+		cal_accumulate(d1.ifft, &cal_ifft_p1, &sum, &weight_sum, &used);
+		cal_accumulate(d1.phase_slope, &cal_phase_slope_p1, &sum, &weight_sum, &used);
+	}
+
+	if (weight_sum <= 0.0f) {
+		return;
+	}
+
+	LOG_INF("Calibrated distance: %.2f meters (%u of 4 estimates used)",
+		(double)(sum / weight_sum), used);
 }
 
 static void distance_estimates_print(uint8_t ap)
@@ -960,10 +1050,11 @@ int main(void)
 		.max_procedure_count = 0,
 		.min_subevent_len = 16000,
 		.max_subevent_len = 16000,
-		.tone_antenna_config_selection = BT_LE_CS_TONE_ANTENNA_CONFIGURATION_A1_B1,
+		.tone_antenna_config_selection = BT_LE_CS_TONE_ANTENNA_CONFIGURATION_A1_B2,
 		.phy = BT_LE_CS_PROCEDURE_PHY_2M,
 		.tx_power_delta = 0x80,
-		.preferred_peer_antenna = BT_LE_CS_PROCEDURE_PREFERRED_PEER_ANTENNA_1,
+		.preferred_peer_antenna = BT_LE_CS_PROCEDURE_PREFERRED_PEER_ANTENNA_1 |
+					 BT_LE_CS_PROCEDURE_PREFERRED_PEER_ANTENNA_2,
 		.snr_control_initiator = BT_LE_CS_SNR_CONTROL_NOT_USED,
 		.snr_control_reflector = BT_LE_CS_SNR_CONTROL_NOT_USED,
 	};
@@ -992,6 +1083,7 @@ int main(void)
 				distance_estimates_print(ap);
 			}
 		}
+		calibrated_distance_print();
 	}
 
 	return 0;

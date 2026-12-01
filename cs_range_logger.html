@@ -1,0 +1,582 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>html{color-scheme:light}body{margin:0}</style></head><body>
+<title>CS Range Logger</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: instrument panel. Setup row, capture panel (target distance + live tiles), results below. */
+:root {
+  --bg: #f1f3f1; --surface: #ffffff; --ink: #1a1f22; --muted: #596369; --line: #d6dbd7;
+  --accent: #1f5fd6; --accent-ink: #ffffff; --good: #1b7a45; --warn: #a45a00; --bad: #b3261e;
+  --s-i0: #0072b2; --s-p0: #d55e00; --s-r0: #7b8288; --s-i1: #00936b; --s-p1: #b0489a;
+  --font: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f1315; --surface: #171c1f; --ink: #e6eaec; --muted: #9aa5ab; --line: #2a3237;
+    --accent: #6f9fff; --accent-ink: #0a1220; --good: #4cc27f; --warn: #e0a24a; --bad: #ff8a80;
+    --s-i0: #56b4e9; --s-p0: #ff9f5a; --s-r0: #9aa1a7; --s-i1: #2fd0a1; --s-p1: #e08ac8;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f1315; --surface: #171c1f; --ink: #e6eaec; --muted: #9aa5ab; --line: #2a3237;
+  --accent: #6f9fff; --accent-ink: #0a1220; --good: #4cc27f; --warn: #e0a24a; --bad: #ff8a80;
+  --s-i0: #56b4e9; --s-p0: #ff9f5a; --s-r0: #9aa1a7; --s-i1: #2fd0a1; --s-p1: #e08ac8;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font-family: var(--font); font-size: 14px; line-height: 1.45;
+  padding-block: 20px 48px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.wrap { max-width: 1080px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+h1 { font-size: 22px; font-weight: 600; margin: 0; letter-spacing: -0.01em; text-wrap: balance; }
+h2 { font-size: 12px; font-weight: 600; margin: 0 0 12px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+p { margin: 0; }
+.muted { color: var(--muted); }
+.mono, .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+header { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: flex-end; justify-content: space-between; }
+header .sub { color: var(--muted); margin-top: 2px; }
+.conn { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 16px; min-width: 0; }
+.notice { border: 1px solid var(--line); border-left: 3px solid var(--warn); background: var(--surface); padding: 10px 12px; border-radius: 6px; color: var(--ink); }
+.notice.sim { border-left-color: var(--accent); }
+button, input, select { font: inherit; color: inherit; }
+button { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 7px 12px; cursor: pointer; min-height: 34px; }
+button:hover { border-color: var(--muted); }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+button.primary:disabled { opacity: .5; cursor: not-allowed; }
+button[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+input[type=text], input[type=number] { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px; width: 100%; min-height: 34px; }
+label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); min-width: 0; }
+.chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); font-size: 12px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.dot.on { background: var(--good); } .dot.wait { background: var(--warn); }
+.setup { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; align-items: end; }
+.setup .wide { grid-column: 1 / -1; }
+.seg { display: flex; gap: 6px; }
+.seg button { flex: 1; }
+.cap { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 20px; }
+@media (max-width: 760px) { .cap { grid-template-columns: 1fr; } }
+.target { display: flex; flex-direction: column; gap: 12px; }
+.big { font-family: var(--mono); font-size: 52px; line-height: 1; font-weight: 500; letter-spacing: -0.02em; }
+.big small { font-size: 18px; color: var(--muted); font-weight: 400; margin-left: 4px; }
+.bigm { font-family: var(--mono); color: var(--muted); font-size: 16px; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.bar { height: 8px; background: var(--bg); border-radius: 4px; overflow: hidden; border: 1px solid var(--line); }
+.bar > i { display: block; height: 100%; width: 0; background: var(--accent); }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; align-content: start; }
+.tile { border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; min-width: 0; }
+.tile .k { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.sw { width: 10px; height: 10px; border-radius: 2px; flex: none; }
+.tile .v { font-family: var(--mono); font-size: 24px; margin-top: 4px; font-variant-numeric: tabular-nums; }
+.tile .v small { font-size: 12px; color: var(--muted); }
+.points { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
+.pt { font-family: var(--mono); font-size: 12px; padding: 5px 9px; border-radius: 6px; display: inline-flex; gap: 6px; align-items: center; }
+.pt .dot { width: 6px; height: 6px; }
+.pt.done .dot { background: var(--good); }
+.pt[aria-current="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.legend { display: flex; flex-wrap: wrap; gap: 6px; }
+.legend button { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; min-height: 30px; font-size: 12px; }
+.legend button[aria-pressed="false"] { opacity: .45; }
+.chart { width: 100%; height: auto; display: block; }
+.chart text { font-family: var(--mono); font-size: 11px; fill: var(--muted); }
+.chart .grid { stroke: var(--line); stroke-width: 1; }
+.chart .ideal { stroke: var(--muted); stroke-dasharray: 4 4; fill: none; }
+.chart .ln { fill: none; stroke-width: 2; }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th, td { text-align: right; padding: 6px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th:first-child, td:first-child { text-align: left; }
+th { font-weight: 500; color: var(--muted); font-size: 12px; }
+td { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+td small { color: var(--muted); }
+.empty { color: var(--muted); padding: 24px 0; text-align: center; }
+.head2 { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.head2 h2 { margin: 0; }
+.stack { display: flex; flex-direction: column; gap: 18px; }
+@media (prefers-reduced-motion: no-preference) { .bar > i { transition: width .1s linear; } }
+</style>
+
+<div class="wrap">
+  <header>
+    <div>
+      <h1>CS Range Logger</h1>
+      <p class="sub">Channel Sounding distance estimates against a tape measure. DK initiator, tag reflector.</p>
+    </div>
+    <div class="conn">
+      <span class="chip" id="status"><span class="dot" id="statusDot"></span><span id="statusText">Not connected</span></span>
+      <button id="btnConnect" class="primary">Connect DK</button>
+      <button id="btnSim" title="Feed the page a fake stream to try the workflow">Simulate</button>
+    </div>
+  </header>
+
+  <div id="notice" class="notice" hidden></div>
+
+  <section class="panel" aria-labelledby="h-setup">
+    <h2 id="h-setup">Run setup</h2>
+    <div class="setup">
+      <label>Condition
+        <div class="seg" role="group" aria-label="Condition">
+          <button id="condFloor" type="button" aria-pressed="true">On floor</button>
+          <button id="condRaised" type="button" aria-pressed="false">Raised</button>
+        </div>
+      </label>
+      <label for="height">Height of DK and tag off floor (in)
+        <input id="height" type="number" min="0" step="0.5" placeholder="e.g. 36">
+      </label>
+      <label for="dur">Seconds per point
+        <input id="dur" type="number" min="1" max="60" step="1" value="5">
+      </label>
+      <label class="wide" for="pts">Tape marks to visit (inches from the DK, comma separated)
+        <input id="pts" type="text" inputmode="decimal" autocomplete="off">
+      </label>
+    </div>
+  </section>
+
+  <section class="panel" aria-labelledby="h-cap">
+    <h2 id="h-cap">Capture</h2>
+    <div class="cap">
+      <div class="target">
+        <div>
+          <div class="muted" style="font-size:12px">Put the tag at</div>
+          <div class="big"><span id="tIn">–</span><small>in</small></div>
+          <div class="bigm"><span id="tM">–</span> m &nbsp;·&nbsp; <span id="tCond">On floor</span></div>
+        </div>
+        <div class="row">
+          <button id="btnPrev" type="button" aria-label="Previous mark">&larr;</button>
+          <button id="btnRec" class="primary" type="button">Record</button>
+          <button id="btnNext" type="button" aria-label="Next mark">&rarr;</button>
+        </div>
+        <div>
+          <div class="bar" role="progressbar" aria-label="Recording progress"><i id="prog"></i></div>
+          <p class="muted" id="recMsg" style="margin-top:6px">Hold the tag still, then press Record (or Space).</p>
+        </div>
+      </div>
+      <div class="tiles" id="tiles"></div>
+    </div>
+    <div class="points" id="pointStrip"></div>
+  </section>
+
+  <section class="panel" aria-labelledby="h-res">
+    <div class="head2">
+      <h2 id="h-res">Results</h2>
+      <div class="row">
+        <div class="seg" role="group" aria-label="Show condition">
+          <button id="viewFloor" type="button" aria-pressed="true">Floor</button>
+          <button id="viewRaised" type="button" aria-pressed="false">Raised</button>
+          <button id="viewBoth" type="button" aria-pressed="false">Both</button>
+        </div>
+      </div>
+    </div>
+    <div class="stack">
+      <div class="legend" id="legend"></div>
+      <div id="chartBox"></div>
+      <div class="scroll" id="tableBox"></div>
+      <div>
+        <h2>Linear fit per series (measured = scale &times; true + offset)</h2>
+        <div class="scroll" id="fitBox"></div>
+      </div>
+      <div class="row">
+        <button id="btnSummary" type="button">Save summary CSV</button>
+        <button id="btnRaw" type="button">Save raw samples CSV</button>
+        <button id="btnClear" type="button">Clear all data</button>
+        <span class="muted" id="saveMsg"></span>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  var IN_TO_M = 0.0254;
+  var SERIES = [
+    { k: "i0", label: "IFFT · path 0", css: "--s-i0" },
+    { k: "p0", label: "Phase slope · path 0", css: "--s-p0" },
+    { k: "i1", label: "IFFT · path 1", css: "--s-i1" },
+    { k: "p1", label: "Phase slope · path 1", css: "--s-p1" },
+    { k: "r0", label: "RTT · path 0", css: "--s-r0" }
+  ];
+  var DEFAULT_POINTS = [2, 6, 12, 24, 36, 48, 72, 96, 120, 144, 192, 240, 288, 345];
+  var OLD_DEFAULT = "2,6,12,24,36,48,72,96,120,144,157";
+  var STORE = "cs-range-logger-v1";
+  var RX = /antenna path (\d+): ifft: (-?[\d.]+|-?nan), phase_slope: (-?[\d.]+|-?nan)(?:, rtt: (-?[\d.]+|-?nan))?/;
+
+  var $ = function (id) { return document.getElementById(id); };
+  var state = {
+    cond: "floor", view: "floor", sel: 0, dur: 5,
+    points: DEFAULT_POINTS.slice(), height: { floor: "", raised: "" },
+    visible: { i0: true, p0: true, i1: true, p1: true, r0: false },
+    runs: { floor: {}, raised: {} }
+  };
+  var latest = {}, lastLineAt = 0, rec = null, recTimer = null;
+  var port = null, reader = null, simTimer = null, source = null;
+
+  // ---- storage (per-browser convenience only; the CSV export is the record) ----
+  function save() { try { localStorage.setItem(STORE, JSON.stringify(state)); } catch (e) {} }
+  function load() {
+    try {
+      var s = JSON.parse(localStorage.getItem(STORE) || "null");
+      if (s && s.runs && s.points) {
+        for (var k in s) { state[k] = s[k]; }
+        if (state.points.join(",") === OLD_DEFAULT) state.points = DEFAULT_POINTS.slice();
+      }
+    } catch (e) {}
+  }
+
+  // ---- helpers ----
+  function num(s) { var v = parseFloat(s); return isFinite(v) ? v : NaN; }
+  function fmt(v, d) { return isFinite(v) ? v.toFixed(d === undefined ? 2 : d) : "–"; }
+  function stats(samples, key) {
+    var v = [];
+    for (var i = 0; i < samples.length; i++) { if (samples[i][1] === key) v.push(samples[i][2]); }
+    if (!v.length) return { n: 0, mean: NaN, sd: NaN, median: NaN };
+    var mean = v.reduce(function (a, b) { return a + b; }, 0) / v.length;
+    var sd = Math.sqrt(v.reduce(function (a, b) { return a + (b - mean) * (b - mean); }, 0) / v.length);
+    var s = v.slice().sort(function (a, b) { return a - b; });
+    var m = s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2;
+    return { n: v.length, mean: mean, sd: sd, median: m };
+  }
+  function ols(xs, ys) {
+    var n = xs.length, sx = 0, sy = 0, sxx = 0, sxy = 0;
+    for (var i = 0; i < n; i++) { sx += xs[i]; sy += ys[i]; sxx += xs[i] * xs[i]; sxy += xs[i] * ys[i]; }
+    var den = n * sxx - sx * sx;
+    if (!den) return null;
+    var m = (n * sxy - sx * sy) / den;
+    return { m: m, b: (sy - m * sx) / n };
+  }
+  function rmse(xs, ys, f) {
+    var s = 0;
+    for (var i = 0; i < xs.length; i++) { var e = ys[i] - f(xs[i]); s += e * e; }
+    return Math.sqrt(s / xs.length);
+  }
+  function pointsSorted() { return state.points.slice().sort(function (a, b) { return a - b; }); }
+  function condLabel(c) { return c === "floor" ? "On floor" : "Raised"; }
+  function showNotice(text, sim) {
+    var n = $("notice");
+    n.hidden = !text; n.textContent = text || "";
+    n.className = "notice" + (sim ? " sim" : "");
+  }
+
+  // ---- line parsing / live values ----
+  function push(k, v) {
+    if (!isFinite(v)) return;
+    var now = performance.now();
+    latest[k] = { v: v, t: now };
+    if (rec) rec.buf.push([Math.round(now - rec.t0), k, v]);
+  }
+  function onLine(line) {
+    var m = RX.exec(line);
+    if (!m) return;
+    var ap = m[1];
+    if (ap !== "0" && ap !== "1") return;
+    lastLineAt = performance.now();
+    push("i" + ap, num(m[2]));
+    push("p" + ap, num(m[3]));
+    if (ap === "0" && m[4] !== undefined) push("r0", num(m[4]));
+    updateTiles();
+  }
+
+  // ---- Web Serial ----
+  async function connect() {
+    if (!("serial" in navigator)) {
+      showNotice("This browser view does not offer Web Serial. Use Chrome or Edge on the computer that owns the DK's COM port, open this page there, or try Simulate to test the workflow.");
+      return;
+    }
+    try {
+      stopSim();
+      port = await navigator.serial.requestPort();
+      await port.open({ baudRate: 115200 });
+      try { await port.setSignals({ dataTerminalReady: true, requestToSend: true }); } catch (e) {}
+      source = "serial"; showNotice("");
+      readLoop();
+    } catch (e) {
+      port = null;
+      var blocked = e && (e.name === "SecurityError" || /permissions policy|disallowed/i.test(String(e.message)));
+      showNotice(blocked
+        ? "The viewer blocks Web Serial inside this frame. Open the standalone copy of this page in Chrome or Edge instead."
+        : "Could not open the port: " + (e && e.message ? e.message : e) + ". Close any other program using it (the DK's second COM port carries the log).");
+    }
+    renderConn();
+  }
+  async function readLoop() {
+    var dec = new TextDecoder(), buf = "";
+    while (port && port.readable) {
+      reader = port.readable.getReader();
+      try {
+        for (;;) {
+          var r = await reader.read();
+          if (r.done) break;
+          buf += dec.decode(r.value, { stream: true });
+          var parts = buf.split(/\r?\n/);
+          buf = parts.pop();
+          for (var i = 0; i < parts.length; i++) onLine(parts[i].replace(/\x1b\[[0-9;]*m/g, ""));
+        }
+      } catch (e) { break; }
+      finally { try { reader.releaseLock(); } catch (e) {} }
+    }
+    try { if (port) await port.close(); } catch (e) {}
+    port = null; if (source === "serial") source = null; renderConn();
+  }
+  async function disconnect() {
+    try { if (reader) await reader.cancel(); } catch (e) {}
+  }
+
+  // ---- simulator (clearly marked, only to try the workflow) ----
+  function startSim() {
+    stopSim(); disconnect();
+    source = "sim";
+    showNotice("Simulated stream. Readings are generated by the page from the selected tape mark, not from the DK. Do not use them as data.", true);
+    var phase = 0;
+    simTimer = setInterval(function () {
+      var d = (pointsSorted()[state.sel] || 24) * IN_TO_M, ap = phase % 2, n = function () { return (Math.random() - 0.5) * 0.08; };
+      var line = ap === 0
+        ? "I: Latest distance estimates on antenna path 0: ifft: " + (d + 0.9 + n()).toFixed(2) + ", phase_slope: " + (d * 1.4 + 0.9 + n()).toFixed(2) + ", rtt: " + (6 + d * 1.2 + n() * 6).toFixed(2) + " meters"
+        : "I: Latest distance estimates on antenna path 1: ifft: " + (d * 0.97 + 0.6 + n()).toFixed(2) + ", phase_slope: " + (d * 1.35 + 0.6 + n()).toFixed(2) + ", rtt: nan meters";
+      onLine(line); phase++;
+    }, 50);
+    renderConn();
+  }
+  function stopSim() { if (simTimer) { clearInterval(simTimer); simTimer = null; } if (source === "sim") source = null; }
+
+  // ---- connection chip ----
+  function renderConn() {
+    var live = source && performance.now() - lastLineAt < 1500;
+    $("statusDot").className = "dot" + (live ? " on" : source ? " wait" : "");
+    $("statusText").textContent = !source ? "Not connected" : live ? (source === "sim" ? "Simulated stream" : "Receiving") : "Connected, waiting for readings";
+    $("btnConnect").textContent = source === "serial" ? "Disconnect" : "Connect DK";
+    $("btnSim").textContent = source === "sim" ? "Stop simulating" : "Simulate";
+    if (!source) showNoticeIfSim();
+  }
+  function showNoticeIfSim() { if ($("notice").classList.contains("sim")) showNotice(""); }
+
+  // ---- capture ----
+  function renderTiles() {
+    var h = "";
+    SERIES.forEach(function (s) {
+      h += '<div class="tile"><div class="k"><span class="sw" style="background:var(' + s.css + ')"></span>' + s.label + '</div><div class="v"><span id="lv-' + s.k + '">–</span> <small>m</small></div></div>';
+    });
+    $("tiles").innerHTML = h;
+  }
+  function updateTiles() {
+    var now = performance.now();
+    SERIES.forEach(function (s) {
+      var l = latest[s.k], el = $("lv-" + s.k);
+      if (el) el.textContent = l && now - l.t < 2000 ? l.v.toFixed(2) : "–";
+    });
+  }
+  function renderTarget() {
+    var pts = pointsSorted(), p = pts[state.sel];
+    $("tIn").textContent = p === undefined ? "–" : String(p);
+    $("tM").textContent = p === undefined ? "–" : (p * IN_TO_M).toFixed(2);
+    $("tCond").textContent = condLabel(state.cond) + (state.cond === "raised" && state.height.raised ? ", DK and tag " + state.height.raised + " in up" : "");
+    var strip = "";
+    pts.forEach(function (q, i) {
+      var r = state.runs[state.cond][String(q)];
+      strip += '<button type="button" class="pt' + (r ? " done" : "") + '" data-i="' + i + '"' + (i === state.sel ? ' aria-current="true"' : "") + '><span class="dot"></span>' + q + ' in' + (r ? " · " + stats(r.samples, "i0").n : "") + '</button>';
+    });
+    $("pointStrip").innerHTML = strip;
+    $("btnRec").disabled = !!rec || p === undefined;
+  }
+  function startRec() {
+    var p = pointsSorted()[state.sel];
+    if (rec || p === undefined) return;
+    if (!source || performance.now() - lastLineAt > 1500) {
+      $("recMsg").textContent = "No readings arriving. Connect the DK (or Simulate) and wait for the live values to update.";
+      return;
+    }
+    var dur = Math.max(1, Math.min(60, num($("dur").value) || 5));
+    state.dur = dur;
+    rec = { cond: state.cond, point: p, t0: performance.now(), dur: dur * 1000, buf: [], src: source };
+    renderTarget();
+    recTimer = setInterval(tickRec, 100);
+  }
+  function tickRec() {
+    var el = performance.now() - rec.t0, f = Math.min(1, el / rec.dur);
+    $("prog").style.width = (f * 100) + "%";
+    $("recMsg").textContent = "Recording " + rec.point + " in … " + Math.max(0, (rec.dur - el) / 1000).toFixed(1) + " s";
+    if (el >= rec.dur) {
+      clearInterval(recTimer); recTimer = null;
+      var r = rec; rec = null;
+      state.runs[r.cond][String(r.point)] = { samples: r.buf, at: Date.now(), height: state.height[r.cond], src: r.src, dur: r.dur / 1000 };
+      var counts = SERIES.filter(function (s) { return s.k !== "r0"; }).map(function (s) { return stats(r.buf, s.k).n; });
+      $("recMsg").textContent = "Saved " + r.point + " in (" + counts.join("/") + " samples per series). Move the tag to the next mark.";
+      $("prog").style.width = "0";
+      if (state.sel < state.points.length - 1) state.sel++;
+      save(); renderAll();
+    }
+  }
+
+  // ---- results ----
+  function viewConds() { return state.view === "both" ? ["floor", "raised"] : [state.view]; }
+  function rowsFor(cond, key) {
+    var out = [], runs = state.runs[cond];
+    Object.keys(runs).forEach(function (p) {
+      var s = stats(runs[p].samples, key);
+      if (s.n) out.push({ x: parseFloat(p) * IN_TO_M, y: s.mean });
+    });
+    return out.sort(function (a, b) { return a.x - b.x; });
+  }
+  function niceMax(v) {
+    var steps = [0.5, 1, 2, 5], st = 1;
+    for (var i = 0; i < steps.length; i++) { st = steps[i]; if (v / st <= 7) break; }
+    return { max: Math.ceil(v / st) * st, step: st };
+  }
+  function renderLegend() {
+    $("legend").innerHTML = SERIES.map(function (s) {
+      return '<button type="button" data-k="' + s.k + '" aria-pressed="' + !!state.visible[s.k] + '"><span class="sw" style="background:var(' + s.css + ')"></span>' + s.label + '</button>';
+    }).join("");
+  }
+  function renderChart() {
+    var conds = viewConds(), data = [], xmax = 1, ymax = 1;
+    conds.forEach(function (c) {
+      SERIES.forEach(function (s) {
+        if (!state.visible[s.k]) return;
+        var r = rowsFor(c, s.k);
+        if (r.length) { data.push({ c: c, s: s, r: r }); r.forEach(function (d) { xmax = Math.max(xmax, d.x); ymax = Math.max(ymax, d.y); }); }
+      });
+    });
+    if (!data.length) { $("chartBox").innerHTML = '<div class="empty">No points recorded yet for this view. Record a tape mark and its measured distances plot here against the true distance.</div>'; return; }
+    var X = niceMax(xmax), Y = niceMax(Math.max(ymax, X.max));
+    var W = 680, H = 400, L = 46, R = 14, T = 12, B = 40, pw = W - L - R, ph = H - T - B;
+    var sx = function (v) { return L + v / X.max * pw; }, sy = function (v) { return T + ph - v / Y.max * ph; };
+    var g = "";
+    for (var y = 0; y <= Y.max + 1e-9; y += Y.step) { g += '<line class="grid" x1="' + L + '" x2="' + (W - R) + '" y1="' + sy(y) + '" y2="' + sy(y) + '"/><text x="' + (L - 8) + '" y="' + (sy(y) + 4) + '" text-anchor="end">' + y + '</text>'; }
+    for (var x = 0; x <= X.max + 1e-9; x += X.step) { g += '<text x="' + sx(x) + '" y="' + (H - B + 18) + '" text-anchor="middle">' + x + '</text>'; }
+    g += '<line class="ideal" x1="' + sx(0) + '" y1="' + sy(0) + '" x2="' + sx(Math.min(X.max, Y.max)) + '" y2="' + sy(Math.min(X.max, Y.max)) + '"/>';
+    g += '<text x="' + (sx(Math.min(X.max, Y.max)) - 6) + '" y="' + (sy(Math.min(X.max, Y.max)) + 16) + '" text-anchor="end">ideal</text>';
+    data.forEach(function (d) {
+      var col = "var(" + d.s.css + ")", dash = d.c === "raised" ? ' stroke-dasharray="6 4"' : "", fill = d.c === "raised" ? "var(--surface)" : col;
+      g += '<polyline class="ln" stroke="' + col + '"' + dash + ' points="' + d.r.map(function (p) { return sx(p.x).toFixed(1) + "," + sy(p.y).toFixed(1); }).join(" ") + '"/>';
+      d.r.forEach(function (p) { g += '<circle cx="' + sx(p.x).toFixed(1) + '" cy="' + sy(p.y).toFixed(1) + '" r="3.5" fill="' + fill + '" stroke="' + col + '" stroke-width="2"/>'; });
+    });
+    g += '<text x="' + (L + pw / 2) + '" y="' + (H - 6) + '" text-anchor="middle">true distance (m)</text>';
+    g += '<text transform="translate(12 ' + (T + ph / 2) + ') rotate(-90)" text-anchor="middle">measured (m)</text>';
+    var note = state.view === "both" ? '<p class="muted" style="margin-top:6px">Solid lines: on floor. Dashed lines with hollow markers: raised.</p>' : "";
+    $("chartBox").innerHTML = '<svg class="chart" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Measured versus true distance">' + g + '</svg>' + note;
+  }
+  function renderTable() {
+    var conds = viewConds(), keys = SERIES.map(function (s) { return s.k; }), body = "";
+    conds.forEach(function (c) {
+      Object.keys(state.runs[c]).map(parseFloat).sort(function (a, b) { return a - b; }).forEach(function (p) {
+        var run = state.runs[c][String(p)];
+        body += "<tr><td>" + condLabel(c) + (run.src === "sim" ? " (sim)" : "") + "</td><td>" + p + "</td><td>" + (p * IN_TO_M).toFixed(2) + "</td>";
+        keys.forEach(function (k) {
+          var s = stats(run.samples, k);
+          body += "<td>" + fmt(s.mean) + (s.n ? " <small>±" + s.sd.toFixed(2) + "</small>" : "") + "</td>";
+        });
+        body += "<td>" + stats(run.samples, "i0").n + "</td></tr>";
+      });
+    });
+    if (!body) { $("tableBox").innerHTML = ""; return; }
+    $("tableBox").innerHTML = "<table><thead><tr><th>Condition</th><th>True (in)</th><th>True (m)</th>" + SERIES.map(function (s) { return "<th>" + s.label + "</th>"; }).join("") + "<th>Samples</th></tr></thead><tbody>" + body + "</tbody></table>";
+  }
+  function renderFit() {
+    var rows = "";
+    viewConds().forEach(function (c) {
+      SERIES.forEach(function (s) {
+        if (!state.visible[s.k]) return;
+        var r = rowsFor(c, s.k);
+        if (r.length < 3) return;
+        var xs = r.map(function (d) { return d.x; }), ys = r.map(function (d) { return d.y; }), f = ols(xs, ys);
+        if (!f) return;
+        rows += '<tr><td>' + condLabel(c) + '</td><td><span class="sw" style="display:inline-block;margin-right:6px;background:var(' + s.css + ')"></span>' + s.label + "</td><td>" + f.m.toFixed(2) + "</td><td>" + f.b.toFixed(2) + "</td><td>" + rmse(xs, ys, function (x) { return x; }).toFixed(2) + "</td><td>" + rmse(xs, ys, function (x) { return f.m * x + f.b; }).toFixed(2) + "</td><td>" + r.length + "</td></tr>";
+      });
+    });
+    $("fitBox").innerHTML = rows
+      ? "<table><thead><tr><th>Condition</th><th>Series</th><th>Scale</th><th>Offset (m)</th><th>RMSE raw (m)</th><th>RMSE after fit (m)</th><th>Points</th></tr></thead><tbody>" + rows + "</tbody></table>"
+      : '<div class="empty">A fit needs at least 3 recorded points for a series.</div>';
+  }
+  function renderViewBtns() {
+    ["Floor", "Raised", "Both"].forEach(function (n) { $("view" + n).setAttribute("aria-pressed", String(state.view === n.toLowerCase())); });
+    $("condFloor").setAttribute("aria-pressed", String(state.cond === "floor"));
+    $("condRaised").setAttribute("aria-pressed", String(state.cond === "raised"));
+    $("height").value = state.height[state.cond] || "";
+    $("height").disabled = state.cond === "floor";
+    $("height").placeholder = state.cond === "floor" ? "not used" : "e.g. 36";
+  }
+  function renderAll() { renderViewBtns(); renderTarget(); renderLegend(); renderChart(); renderTable(); renderFit(); renderConn(); }
+
+  // ---- export ----
+  async function saveFile(name, text) {
+    try {
+      var dl = window.claude && window.claude.use ? await window.claude.use("downloads") : null;
+      if (dl) { await dl.save({ filename: name, data: text }); $("saveMsg").textContent = "Saved " + name; return; }
+    } catch (e) {
+      if (e && e.code === "declined") { $("saveMsg").textContent = "Save cancelled."; return; }
+    }
+    try {
+      var a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([text], { type: "text/csv" }));
+      a.download = name; document.body.appendChild(a); a.click(); a.remove();
+      $("saveMsg").textContent = "Saved " + name;
+    } catch (e) { $("saveMsg").textContent = "Could not save the file in this view."; }
+  }
+  function csvRows(kind) {
+    var out = [], stamp = new Date().toISOString().slice(0, 10);
+    if (kind === "raw") out.push("source,condition,height_in,point_in,point_m,t_ms,series,value_m");
+    else out.push("source,condition,height_in,point_in,point_m,series,n,mean_m,median_m,sd_m");
+    ["floor", "raised"].forEach(function (c) {
+      Object.keys(state.runs[c]).map(parseFloat).sort(function (a, b) { return a - b; }).forEach(function (p) {
+        var run = state.runs[c][String(p)], pre = [run.src || "serial", c, run.height || "", p, (p * IN_TO_M).toFixed(4)].join(",");
+        if (kind === "raw") run.samples.forEach(function (s) { out.push(pre + "," + s[0] + "," + s[1] + "," + s[2]); });
+        else SERIES.forEach(function (sr) { var s = stats(run.samples, sr.k); if (s.n) out.push(pre + "," + sr.k + "," + s.n + "," + s.mean.toFixed(4) + "," + s.median.toFixed(4) + "," + s.sd.toFixed(4)); });
+      });
+    });
+    return { text: out.join("\n") + "\n", stamp: stamp, rows: out.length - 1 };
+  }
+  function doExport(kind) {
+    var c = csvRows(kind);
+    if (!c.rows) { $("saveMsg").textContent = "Nothing recorded yet."; return; }
+    saveFile("cs-range-" + kind + "-" + c.stamp + ".csv", c.text);
+  }
+
+  // ---- wiring ----
+  function parsePoints() {
+    var v = $("pts").value.split(/[\s,;]+/).map(parseFloat).filter(function (x) { return isFinite(x) && x >= 0 && x < 1000; });
+    v = v.filter(function (x, i) { return v.indexOf(x) === i; }).sort(function (a, b) { return a - b; });
+    if (v.length) { state.points = v; state.sel = Math.min(state.sel, v.length - 1); save(); }
+    renderTarget(); renderChart();
+  }
+  function setCond(c) { state.cond = c; state.view = c; state.sel = 0; save(); renderAll(); }
+  var clearArmed = null;
+  $("btnConnect").onclick = function () { if (source === "serial") disconnect(); else connect(); };
+  $("btnSim").onclick = function () { if (source === "sim") { stopSim(); renderConn(); } else startSim(); };
+  $("condFloor").onclick = function () { setCond("floor"); };
+  $("condRaised").onclick = function () { setCond("raised"); };
+  $("viewFloor").onclick = function () { state.view = "floor"; save(); renderAll(); };
+  $("viewRaised").onclick = function () { state.view = "raised"; save(); renderAll(); };
+  $("viewBoth").onclick = function () { state.view = "both"; save(); renderAll(); };
+  $("height").oninput = function () { state.height[state.cond] = $("height").value; save(); renderTarget(); };
+  $("dur").onchange = function () { state.dur = Math.max(1, Math.min(60, num($("dur").value) || 5)); save(); };
+  $("pts").onchange = parsePoints;
+  $("btnPrev").onclick = function () { state.sel = Math.max(0, state.sel - 1); renderTarget(); };
+  $("btnNext").onclick = function () { state.sel = Math.min(state.points.length - 1, state.sel + 1); renderTarget(); };
+  $("btnRec").onclick = startRec;
+  $("pointStrip").onclick = function (e) { var b = e.target.closest("button[data-i]"); if (b) { state.sel = +b.dataset.i; renderTarget(); } };
+  $("legend").onclick = function (e) { var b = e.target.closest("button[data-k]"); if (b) { state.visible[b.dataset.k] = !state.visible[b.dataset.k]; save(); renderLegend(); renderChart(); renderFit(); } };
+  $("btnSummary").onclick = function () { doExport("summary"); };
+  $("btnRaw").onclick = function () { doExport("raw"); };
+  $("btnClear").onclick = function () {
+    if (!clearArmed) { $("btnClear").textContent = "Click again to clear everything"; clearArmed = setTimeout(function () { clearArmed = null; $("btnClear").textContent = "Clear all data"; }, 3000); return; }
+    clearTimeout(clearArmed); clearArmed = null; $("btnClear").textContent = "Clear all data";
+    state.runs = { floor: {}, raised: {} }; state.sel = 0; save(); renderAll();
+  };
+  document.addEventListener("keydown", function (e) {
+    if (e.code === "Space" && !/INPUT|BUTTON|TEXTAREA/.test(e.target.tagName)) { e.preventDefault(); startRec(); }
+  });
+
+  load();
+  renderTiles();
+  $("pts").value = state.points.join(", ");
+  $("dur").value = state.dur;
+  renderAll();
+  setInterval(function () { updateTiles(); renderConn(); }, 400);
+})();
+</script>
+
+</body></html>
