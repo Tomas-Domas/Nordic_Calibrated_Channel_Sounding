@@ -25,6 +25,8 @@
 
 #include <dk_buttons_and_leds.h>
 
+#include "cs_calibration.h"
+
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(app_main, LOG_LEVEL_INF);
 
@@ -814,61 +816,46 @@ static void cs_config_get(struct bt_le_cs_create_config_params *config_params)
 	config_params->ch3c_jump = 2;
 }
 
-/* Linear calibration of each distance estimate: calibrated = a * measured + b, where
- * w is the weight (inverse leave-one-out error variance) used to combine the calibrated
- * values. Fitted on cs-range-raw-2026-11-24.csv: DK initiator and nRF54L15 Tag reflector
- * in A1_B2, floor and raised runs pooled, 28 tape marks from 0.05 m to 8.76 m.
- * Refit these if the hardware, antennas or environment change.
- */
-struct cs_cal_term {
-	float a;
-	float b;
-	float w;
-};
-
-static const struct cs_cal_term cal_ifft_p0 = {0.71956f, -0.69169f, 0.29096f};
-static const struct cs_cal_term cal_phase_slope_p0 = {0.56798f, -0.80241f, 0.20930f};
-static const struct cs_cal_term cal_ifft_p1 = {0.71482f, -0.43640f, 0.21213f};
-static const struct cs_cal_term cal_phase_slope_p1 = {0.57614f, -0.91141f, 0.28761f};
-
-static void cal_accumulate(float measured, const struct cs_cal_term *cal, float *sum,
-			   float *weight_sum, uint8_t *used)
-{
-	if (!isfinite(measured)) {
-		return;
-	}
-
-	*sum += cal->w * fmaxf(cal->a * measured + cal->b, 0.0f);
-	*weight_sum += cal->w;
-	(*used)++;
-}
-
 static void calibrated_distance_print(void)
 {
-	float sum = 0.0f;
-	float weight_sum = 0.0f;
-	uint8_t used = 0;
+	float measured[CS_CAL_NUM_SERIES];
+	uint8_t used;
+	float result;
+
+	for (int i = 0; i < CS_CAL_NUM_SERIES; i++) {
+		measured[i] = NAN;
+	}
 
 	if (distance_estimate_buffers[0].num_valid != 0) {
 		cs_de_dist_estimates_t d0 = get_distance(0);
 
-		cal_accumulate(d0.ifft, &cal_ifft_p0, &sum, &weight_sum, &used);
-		cal_accumulate(d0.phase_slope, &cal_phase_slope_p0, &sum, &weight_sum, &used);
+		measured[CS_CAL_IFFT_P0] = d0.ifft;
+		measured[CS_CAL_PHASE_SLOPE_P0] = d0.phase_slope;
+		measured[CS_CAL_RTT_P0] = d0.rtt;
 	}
 
 	if (MAX_AP > 1 && distance_estimate_buffers[MAX_AP > 1 ? 1 : 0].num_valid != 0) {
 		cs_de_dist_estimates_t d1 = get_distance(1);
 
-		cal_accumulate(d1.ifft, &cal_ifft_p1, &sum, &weight_sum, &used);
-		cal_accumulate(d1.phase_slope, &cal_phase_slope_p1, &sum, &weight_sum, &used);
+		measured[CS_CAL_IFFT_P1] = d1.ifft;
+		measured[CS_CAL_PHASE_SLOPE_P1] = d1.phase_slope;
 	}
 
-	if (weight_sum <= 0.0f) {
+	result = cs_cal_apply(measured, &used);
+	if (!isfinite(result)) {
 		return;
 	}
 
-	LOG_INF("Calibrated distance: %.2f meters (%u of 4 estimates used)",
-		(double)(sum / weight_sum), used);
+	LOG_INF("Calibrated distance: %.2f meters (%u of %d estimates used)", (double)result,
+		used, CS_CAL_NUM_SERIES);
+
+	/* Machine-readable line for the calibration tool: raw estimates in meters (ifft_p0,
+	 * phase_slope_p0, rtt_p0, ifft_p1, phase_slope_p1), then the result and the count.
+	 */
+	LOG_INF("CS,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%u", (double)measured[CS_CAL_IFFT_P0],
+		(double)measured[CS_CAL_PHASE_SLOPE_P0], (double)measured[CS_CAL_RTT_P0],
+		(double)measured[CS_CAL_IFFT_P1], (double)measured[CS_CAL_PHASE_SLOPE_P1],
+		(double)result, used);
 }
 
 static void distance_estimates_print(uint8_t ap)
@@ -898,6 +885,11 @@ int main(void)
 	LOG_INF("Starting Channel Sounding Initiator Sample");
 
 	dk_leds_init();
+
+	err = cs_cal_init();
+	if (err) {
+		LOG_WRN("Continuing with the default calibration (err %d)", err);
+	}
 
 	err = bt_enable(NULL);
 	if (err) {
