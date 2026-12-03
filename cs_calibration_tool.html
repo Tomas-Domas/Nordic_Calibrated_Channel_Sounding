@@ -37,7 +37,7 @@ header .sub { color: var(--muted); margin-top: 2px; }
 .conn { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 16px; min-width: 0; }
 .notice { border: 1px solid var(--line); border-left: 3px solid var(--warn); background: var(--surface); padding: 10px 12px; border-radius: 6px; }
-.notice.sim { border-left-color: var(--accent); }
+body:not(.adv) .adv-only { display: none !important; }
 button, input, select { font: inherit; color: inherit; }
 button { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 7px 12px; cursor: pointer; min-height: 34px; }
 button:hover:not(:disabled) { border-color: var(--muted); }
@@ -112,7 +112,6 @@ td small { color: var(--muted); } td.l { font-family: var(--font); }
   <header>
     <div>
       <h1>CS Calibration Tool</h1>
-      <p class="sub">Live Channel Sounding distance, and one-step calibration stored on the DK. DK initiator, tag reflector.</p>
     </div>
     <div class="conn">
       <div class="seg" role="group" aria-label="Units">
@@ -121,7 +120,7 @@ td small { color: var(--muted); } td.l { font-family: var(--font); }
       </div>
       <span class="chip"><span class="dot" id="statusDot"></span><span id="statusText">Not connected</span></span>
       <button id="btnConnect" class="primary" type="button">Connect DK</button>
-      <button id="btnSim" type="button" title="Feed the page a fake DK to try the workflow without hardware">Simulate</button>
+      <label class="inline" for="adv" title="Show extra readouts, options and exports"><input type="checkbox" id="adv"> Advanced</label>
     </div>
   </header>
 
@@ -131,14 +130,14 @@ td small { color: var(--muted); } td.l { font-family: var(--font); }
     <div class="dk">
       <div>
         <h2 id="h-dk">Calibration on the DK</h2>
-        <div class="row"><span class="chip"><span class="dot" id="dkDot"></span><span id="dkText">Not read yet</span></span></div>
+        <div class="row"><span class="chip"><span class="dot" id="dkDot"></span><span id="dkText">Connect the DK to see its calibration</span></span></div>
       </div>
       <div class="row">
-        <button id="btnRead" type="button">Read from DK</button>
+        <button id="btnRead" class="adv-only" type="button">Read from DK</button>
         <button id="btnReset" type="button" title="Erase the stored calibration. The DK goes back to the plain average of the raw estimates.">Reset to uncalibrated</button>
       </div>
     </div>
-    <details id="dkDetails"><summary>Coefficients on the DK</summary><div class="scroll" id="dkTerms" style="margin-top:8px"></div></details>
+    <details id="dkDetails" class="adv-only"><summary>Coefficients on the DK</summary><div class="scroll" id="dkTerms" style="margin-top:8px"></div></details>
     <p class="muted" id="dkMsg" style="margin-top:8px"></p>
   </section>
 
@@ -152,32 +151,32 @@ td small { color: var(--muted); } td.l { font-family: var(--font); }
     <div class="figs">
       <div class="fig"><div class="k">Distance from the DK</div><div class="v"><span id="vRes">–</span> <small class="ul">m</small></div></div>
       <div class="fig"><div class="k"><span class="sw" style="background:var(--accent)"></span><span id="maLabel">Moving average</span></div><div class="v"><span id="vMa">–</span> <small class="ul">m</small></div></div>
-      <div class="fig"><div class="k">Sample rate</div><div class="v"><span id="vRate">–</span> <small>Hz</small></div></div>
-      <div class="fig"><div class="k">Estimates used</div><div class="v"><span id="vUsed">–</span> <small>of 5</small></div></div>
+      <div class="fig adv-only"><div class="k">Sample rate</div><div class="v"><span id="vRate">–</span> <small>Hz</small></div></div>
+      <div class="fig adv-only"><div class="k">Estimates used</div><div class="v"><span id="vUsed">–</span> <small>of 5</small></div></div>
     </div>
     <div class="panel">
       <div class="row" style="justify-content:space-between; margin-bottom:10px">
         <div class="row">
-          <label class="inline" for="maN">Average of last <input type="number" id="maN" min="1" max="30" value="5" style="width:4.2em"> samples</label>
-          <label class="inline" for="showRaw"><input type="checkbox" id="showRaw"> Show the five raw estimates</label>
+          <label class="inline adv-only" for="maN">Average of last <input type="number" id="maN" min="1" max="30" value="5" style="width:4.2em"> samples</label>
+          <label class="inline adv-only" for="showRaw"><input type="checkbox" id="showRaw"> Show the five raw estimates</label>
         </div>
         <span id="frozenNote" class="muted" hidden>Frozen: the DK is disconnected. Hover the plot to read values.</span>
         <button id="btnClearLive" type="button">Clear plot</button>
       </div>
       <div style="position:relative">
         <canvas id="cv" aria-label="Live distance, last 10 seconds"></canvas>
-        <div class="empty" id="liveEmpty" style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; pointer-events:none">Connect the DK's application log port to start plotting.</div>
+        <div class="empty" id="liveEmpty" style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; pointer-events:none">Click Connect DK and choose the DK's second serial port to start plotting.</div>
       </div>
     </div>
-    <div class="tiles" id="liveTiles"></div>
+    <div class="tiles adv-only" id="liveTiles"></div>
   </section>
 
   <!-- ===== Calibrate ===== -->
   <section id="viewCal" class="stack" role="tabpanel" aria-labelledby="tabCal" hidden>
-    <section class="panel" aria-labelledby="h-setup">
+    <section class="panel adv-only" aria-labelledby="h-setup">
       <h2 id="h-setup">Setup</h2>
       <div class="setup">
-        <label for="dur">Seconds per mark
+        <label class="adv-only" for="dur">Seconds per mark
           <input id="dur" type="number" min="1" max="60" step="1" value="5">
         </label>
         <label class="wide" for="pts">Tape marks to visit (distance from the DK, comma separated, each with a unit: 15 cm, 1.5 m, 6 in, 2 ft)
@@ -189,6 +188,7 @@ td small { color: var(--muted); } td.l { font-family: var(--font); }
 
     <section class="panel" aria-labelledby="h-cap">
       <h2 id="h-cap">Capture</h2>
+      <p class="muted" style="margin-bottom:12px">Put the DK at 0 on the tape and the tag at the same height. Keep the same setup for the whole run.</p>
       <div class="cap">
         <div class="target">
           <div>
@@ -206,7 +206,7 @@ td small { color: var(--muted); } td.l { font-family: var(--font); }
             <p class="muted" id="recMsg" style="margin-top:6px">Hold the tag still, then press Record (or Space).</p>
           </div>
         </div>
-        <div class="tiles" id="calTiles"></div>
+        <div class="tiles adv-only" id="calTiles"></div>
       </div>
       <div class="points" id="pointStrip"></div>
     </section>
@@ -214,23 +214,23 @@ td small { color: var(--muted); } td.l { font-family: var(--font); }
     <section class="panel" aria-labelledby="h-res">
       <h2 id="h-res">Results</h2>
       <div class="stack">
-        <div class="legend" id="legend"></div>
+        <div class="legend adv-only" id="legend"></div>
         <div id="chartBox"></div>
-        <div class="scroll" id="tableBox"></div>
+        <div class="scroll adv-only" id="tableBox"></div>
       </div>
     </section>
 
     <section class="panel" aria-labelledby="h-fit">
-      <h2 id="h-fit">Fit</h2>
+      <h2 id="h-fit">Write to the DK</h2>
       <div class="stack">
-        <p class="muted">Each estimate gets its own line: calibrated = scale &times; measured + offset. The DK clamps each corrected value at 0 m, then averages them with the weights below (inverse of the leave-one-out error variance). Untick an estimate to leave it out.</p>
-        <div class="scroll" id="fitBox"></div>
+        <p class="muted adv-only">Each estimate gets its own line: calibrated = scale &times; measured + offset. The DK clamps each corrected value at 0 m, then averages them with the weights below (inverse of the leave-one-out error variance). Untick an estimate to leave it out.</p>
+        <div class="scroll adv-only" id="fitBox"></div>
         <div class="apply">
           <p id="applySummary" class="muted"></p>
           <div class="row">
             <button id="btnWrite" class="primary" type="button">Write calibration to DK</button>
-            <button id="btnSummary" type="button">Save summary CSV</button>
-            <button id="btnRaw" type="button">Save raw samples CSV</button>
+            <button id="btnSummary" class="adv-only" type="button">Save summary CSV</button>
+            <button id="btnRaw" class="adv-only" type="button">Save raw samples CSV</button>
             <button id="btnClear" type="button">Clear recorded data</button>
           </div>
           <p id="applyMsg" class="msg" role="status"></p>
@@ -438,13 +438,13 @@ var Core = (function () {
   var $ = function (id) { return document.getElementById(id); };
   var STORE = "cs-calibration-tool-v3", OLD_STORE = "cs-calibration-tool-v2";
   var state = {
-    tab: "live", system: "metric", sel: 0, dur: 5, maN: 5, showRaw: false,
+    tab: "live", system: "metric", sel: 0, dur: 5, maN: 5, showRaw: false, adv: false,
     marks: Core.DEFAULT_MARKS.metric.slice(),
     runs: {}, vis: { i0: true, p0: true, r0: true, i1: true, p1: true, cal: true },
     use: { i0: true, p0: true, r0: true, i1: true, p1: true }
   };
   var samples = [];            // live: { t, v, raw }
-  var lastLineAt = 0, lastUsed = null, rec = null, recTimer = null, source = null, simTimer = null;
+  var lastLineAt = 0, lastUsed = null, rec = null, recTimer = null, source = null;
   var dkCal = null, fitCache = null;
 
   // ---- per-browser convenience storage; the CSV export is the record ----
@@ -469,12 +469,12 @@ var Core = (function () {
   function L(m, d) { return Core.finite(m) ? (m * uf()).toFixed(d === undefined ? 2 : d) : "–"; }
   function paintUnits() { var e = document.querySelectorAll(".ul"); for (var i = 0; i < e.length; i++) e[i].textContent = un(); }
   function marksSorted() { return state.marks.slice().sort(function (a, b) { return a - b; }); }
-  function showNotice(text, sim) { var n = $("notice"); n.hidden = !text; n.textContent = text || ""; n.className = "notice" + (sim ? " sim" : ""); }
-  function connected() { return source === "serial" || source === "sim"; }
+  function showNotice(text) { var n = $("notice"); n.hidden = !text; n.textContent = text || ""; }
+  function connected() { return source === "serial"; }
   function live() { return source && performance.now() - lastLineAt < 1500; }
 
-  // ================= DK link: Web Serial (or the simulated DK) =================
-  var dk = { port: null, reader: null, writer: null, pending: null, queue: Promise.resolve(), simStore: null, closing: false, loop: null };
+  // ================= DK link: Web Serial =================
+  var dk = { port: null, reader: null, writer: null, pending: null, queue: Promise.resolve(), closing: false, loop: null };
   var FAIL = /ERR,([^\r\n]*)|wrong parameter count|Too many arguments|command not found|RX ring buffer full/;
 
   function onLine(line) {
@@ -505,9 +505,8 @@ var Core = (function () {
   var epoch = 0, sampleEpoch = -1, offset = 0;   // epoch counts connections; offset maps the clock onto the plot timeline
 
   async function connect() {
-    if (!("serial" in navigator)) { showNotice("This browser does not offer Web Serial. Open this page in Chrome or Edge on the computer that owns the DK's serial port, or try Simulate."); return; }
+    if (!("serial" in navigator)) { showNotice("This browser does not offer Web Serial. Open this page in Chrome or Edge on the computer that owns the DK's serial port."); return; }
     try {
-      stopSim();
       if (dk.loop) { await withTimeout(dk.loop, 3500); }   // let a port that is still closing finish first
       dk.port = await navigator.serial.requestPort();
       dk.closing = false;
@@ -567,7 +566,6 @@ var Core = (function () {
   // Ctrl+C clears anything left in the shell's line, then the text goes out in small paced chunks
   // so a busy DK cannot overflow its input buffer.
   async function writeText(text) {
-    if (source === "sim") { simShell("\x03"); await sleep(20); simShell(text + "\r\n"); return; }
     var enc = new TextEncoder();
     await dk.writer.write(enc.encode("\x03")); await sleep(30);
     var bytes = enc.encode(text + "\r\n");
@@ -598,49 +596,6 @@ var Core = (function () {
     return p;
   }
 
-  // ---- simulated DK (the page plays the part of the firmware) ----
-  var simBuf = "", simLine = "";
-  function simShell(text) {
-    for (var i = 0; i < text.length; i++) {
-      var c = text[i];
-      if (c === "\x03") { simBuf = ""; }
-      else if (c === "\r" || c === "\n") { if (simBuf.trim()) simRun(simBuf.trim()); simBuf = ""; }
-      else simBuf += c;
-    }
-  }
-  function simRun(cmd) {
-    var rep = function (r) { setTimeout(function () { onLine("CAL," + r.source + "," + r.points + "," + r.rmse.toFixed(4) + "," + r.terms.map(function (t) { return t.a.toFixed(6) + "," + t.b.toFixed(6) + "," + t.w.toFixed(6); }).join(",")); }, 40); };
-    var def = { source: "default", points: 0, rmse: 0, terms: SERIES.map(function () { return { a: 1, b: 0, w: 1 }; }) };
-    if (!dk.simStore) dk.simStore = def;
-    if (cmd === "cal get") rep(dk.simStore);
-    else if (cmd === "cal clear") { dk.simStore = def; rep(def); }
-    else if (/^cal set /.test(cmd)) {
-      var f = cmd.split(/\s+/).slice(2).map(parseFloat);
-      if (f.length !== 17 || f.some(function (x) { return !isFinite(x); })) { setTimeout(function () { onLine("set: wrong parameter count"); }, 40); return; }
-      var terms = [];
-      for (var i = 0; i < 5; i++) terms.push({ a: f[2 + 3 * i], b: f[3 + 3 * i], w: f[4 + 3 * i] });
-      if (Core.validateTerms(terms, f[0], f[1]).length) { setTimeout(function () { onLine("ERR,coefficients out of range"); }, 40); return; }
-      dk.simStore = { source: "stored", points: f[0], rmse: f[1], terms: terms };
-      rep(dk.simStore);
-    }
-  }
-  function startSim() {
-    stopSim(); disconnect();
-    source = "sim"; epoch++; dkCal = null;
-    showNotice("Simulated DK. The page generates the readings and plays the firmware's part in the shell commands. Do not use anything from it as data.", true);
-    var t0 = performance.now();
-    simTimer = setInterval(function () {
-      var d = state.tab === "cal" ? (marksSorted()[state.sel] || 1) : 1.6 + 1.1 * Math.sin((performance.now() - t0) / 5000);
-      var n = function (s) { return (Math.random() - 0.5) * s; };
-      var raw = [(d + 0.69) / 0.72 + n(0.1), (d + 0.8) / 0.57 + n(0.12), (d + 3.34) / 0.565 + n(0.5), (d + 0.44) / 0.715 + n(0.08), (d + 0.91) / 0.576 + n(0.12)];
-      var terms = dk.simStore ? dk.simStore.terms : SERIES.map(function () { return { a: 1, b: 0, w: 1 }; });
-      var c = Core.combine(raw, terms);
-      onLine("CS," + raw.map(function (v) { return v.toFixed(4); }).join(",") + "," + c.value.toFixed(4) + "," + c.used);
-    }, 330);
-    renderConn(); setTimeout(function () { if (source === "sim") readFromDk(true); }, 300);
-  }
-  function stopSim() { if (simTimer) { clearInterval(simTimer); simTimer = null; } if (source === "sim") { source = null; dkCal = null; } }
-
   // ================= DK calibration panel =================
   function setDkCal(c) { dkCal = c; renderDk(); updateApply(); }
   async function readFromDk(quiet) {
@@ -656,7 +611,7 @@ var Core = (function () {
   function renderDk() {
     var c = dkCal;
     $("dkDot").className = "dot" + (c ? (c.source === "stored" ? " on" : " wait") : "");
-    $("dkText").textContent = !c ? "Not read yet" : c.source === "stored" ? "Calibrated · " + c.points + " marks · RMSE " + L(c.rmse) + " " + un() : "Uncalibrated · plain average of the raw estimates";
+    $("dkText").textContent = !c ? (connected() ? "Reading…" : "Connect the DK to see its calibration") : c.source === "stored" ? "Calibrated · " + c.points + " marks · RMSE " + L(c.rmse) + " " + un() : "Uncalibrated · plain average of the raw estimates";
     var h = "";
     if (c) {
       h = "<table><thead><tr><th class='l'>Estimate</th><th>Scale</th><th>Offset (" + un() + ")</th><th>Weight</th></tr></thead><tbody>";
@@ -670,10 +625,8 @@ var Core = (function () {
   function renderConn() {
     var lv = live();
     $("statusDot").className = "dot" + (lv ? " on" : source ? " wait" : "");
-    $("statusText").textContent = !source ? "Not connected" : lv ? (source === "sim" ? "Simulated DK" : "Receiving") : "Connected, waiting for readings";
+    $("statusText").textContent = !source ? "Not connected" : lv ? "Receiving" : "Connected, waiting for readings";
     $("btnConnect").textContent = source === "serial" ? "Disconnect" : "Connect DK";
-    $("btnSim").textContent = source === "sim" ? "Stop simulating" : "Simulate";
-    if (!source && $("notice").classList.contains("sim")) showNotice("");
     $("btnRead").disabled = !connected(); $("btnReset").disabled = !connected();
     updateApply();
   }
@@ -713,7 +666,7 @@ var Core = (function () {
     for (var i = 0; i < samples.length; i++) { sum += samples[i].v; if (i >= n) sum -= samples[i - n].v; data.push({ t: samples[i].t, v: samples[i].v * uk, a: sum / Math.min(n, i + 1) * uk, raw: samples[i].raw.map(function (r) { return r * uk; }) }); }
     var vis = data.filter(function (s) { return s.t >= t0 - 0.5; });
     var hi = -Infinity;
-    vis.forEach(function (s) { if (s.t >= t0) { hi = Math.max(hi, s.v, s.a); if (state.showRaw) s.raw.forEach(function (r) { if (Core.finite(r)) hi = Math.max(hi, r); }); } });
+    vis.forEach(function (s) { if (s.t >= t0) { hi = Math.max(hi, s.v, s.a); if (state.showRaw && state.adv) s.raw.forEach(function (r) { if (Core.finite(r)) hi = Math.max(hi, r); }); } });
     var tHi = isFinite(hi) ? Math.max(hi * 1.12, 0.5 * uk) : 2 * uk;
     if (!yInit) { yHi = tHi; yInit = isFinite(hi); } else { yHi += (tHi - yHi) * 0.12; }
     var yLo = 0, ml = 46, mr = 14, mt = 12, mb = 28, pw = W - ml - mr, ph = H - mt - mb;
@@ -728,7 +681,7 @@ var Core = (function () {
     for (var s = 0; s <= WIN; s += 2) { var gx = Math.round(ml + s / WIN * pw) + 0.5; ctx.strokeStyle = grid; ctx.beginPath(); ctx.moveTo(gx, mt); ctx.lineTo(gx, mt + ph); ctx.stroke(); ctx.fillStyle = muted; ctx.fillText(s === WIN ? (frozen ? "end" : "now") : "-" + (WIN - s) + " s", gx, mt + ph + 8); }
     ctx.save(); ctx.translate(12, mt + ph / 2); ctx.rotate(-Math.PI / 2); ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillStyle = muted; ctx.fillText("distance (" + un() + ")", 0, 0); ctx.restore();
     ctx.save(); ctx.beginPath(); ctx.rect(ml, mt - 4, pw + 2, ph + 8); ctx.clip();
-    if (state.showRaw) {
+    if (state.showRaw && state.adv) {
       SERIES.forEach(function (sr, si) { ctx.fillStyle = cssVar(sr.css); ctx.globalAlpha = 0.7; vis.forEach(function (p) { if (Core.finite(p.raw[si])) { ctx.beginPath(); ctx.arc(X(p.t), Y(p.raw[si]), 2, 0, 6.2832); ctx.fill(); } }); });
       ctx.globalAlpha = 1;
     }
@@ -867,7 +820,7 @@ var Core = (function () {
     var body = "";
     marks.forEach(function (m, i) {
       var c = fitCache.ev.per[i];
-      body += "<tr><td>" + dist(m.truth) + (m.src === "sim" ? " (sim)" : "") + "</td><td>" + L(m.truth, 3) + "</td>";
+      body += "<tr><td>" + dist(m.truth) + "</td><td>" + L(m.truth, 3) + "</td>";
       m.st.forEach(function (s) { body += "<td>" + L(s.mean) + (s.n ? " <small>±" + L(s.sd) + "</small>" : "") + "</td>"; });
       body += "<td>" + L(c) + "</td><td>" + (Core.finite(c) ? ((c - m.truth >= 0 ? "+" : "") + L(c - m.truth)) : "–") + "</td><td>" + m.n + "</td></tr>";
     });
@@ -962,13 +915,13 @@ var Core = (function () {
   }
   var clearArmed = null;
   $("btnConnect").onclick = function () { if (source === "serial") disconnect(); else connect(); };
-  $("btnSim").onclick = function () { if (source === "sim") { stopSim(); renderConn(); renderDk(); } else startSim(); };
   $("btnRead").onclick = function () { readFromDk(false); };
   $("btnReset").onclick = resetDk;
   $("tabLive").onclick = function () { setTab("live"); };
   $("tabCal").onclick = function () { setTab("cal"); };
   $("maN").onchange = function () { state.maN = maN(); save(); };
   $("showRaw").onchange = function () { state.showRaw = $("showRaw").checked; save(); };
+  $("adv").onchange = function () { state.adv = $("adv").checked; document.body.classList.toggle("adv", state.adv); save(); yInit = false; resize(); };
   $("btnClearLive").onclick = function () { samples = []; yInit = false; lastUsed = null; };
   $("sImp").onclick = function () { setSystem("imperial"); }; $("sMet").onclick = function () { setSystem("metric"); };
   $("dur").onchange = function () { state.dur = Math.max(1, Math.min(60, parseFloat($("dur").value) || 5)); save(); };
@@ -993,6 +946,7 @@ var Core = (function () {
 
   load();
   buildTiles($("liveTiles"), "lt-"); buildTiles($("calTiles"), "ct-");
+  $("adv").checked = !!state.adv; document.body.classList.toggle("adv", !!state.adv);
   $("maN").value = state.maN; $("showRaw").checked = !!state.showRaw; $("dur").value = state.dur;
   recompute(); paintUnits(); renderUnits(); renderDk(); renderConn(); setTab(state.tab === "cal" ? "cal" : "live");
   requestAnimationFrame(draw);

@@ -1,36 +1,54 @@
 # Calibrated Channel Sounding Demo
 
-A calibrated BLE Channel Sounding demo on the nRF54L15 DK (initiator) and nRF54L15 Tag (reflector), plus a browser tool that plots the measurements live and calibrates them against known-good distances.
+An easy way to calibrate and demo Channel Sounding on Nordic hardware. It pairs an nRF54L15-DK (initiator) with an nRF54L15-Tag (reflector) and provides a locally-run web app for viewing data and performing the calibration steps.
 
-## What it's based on
+## Download
+
+Everything needed is attached to the [latest release](https://github.com/Tomas-Domas/Nordic_Calibrated_Channel_Sounding/releases/latest):
+
+- `initiator_nrf54l15dk.hex`: initiator firmware for the nRF54L15 DK
+- `reflector_nrf54l15tag.hex`: reflector firmware for the nRF54L15 Tag
+- `cs_calibration_tool.html`: the web app
+
+Optionally, you can find the files in this repo (hex files built with NCS v3.5.0-preview5 in [firmware_binaries](firmware_binaries/)).
+
+## How to use
+
+1. **Program**
+   - Using `nrfutil` or nRF Connect for Desktop's Programmer app, flash the reflector firmware to the Tag and the initiator firmware to the DK. 
+   - Verify that the DK and Tag are able to talk to each other by checking that the Tag's red LED turns on.
+
+2. **Connect and Live View**
+    - Open `cs_calibration_tool.html` in Chrome or Edge (Firefox unfortunately isn't supported).
+    - With the DK plugged-in to the computer, click **Connect DK**. Pick the DK's **second** serial port in the pop-up window.
+    - Once the DK is connected to the web app, the plot should start showing incoming data. If not, disconnect and try the other serial port.
+    - Optionally, you can change the measurement units with the **Metric / Imperial** toggle at the top.
+
+3. **Calibrate**
+    - Press the **Calibrate** button to switch to the calibration screen. 
+    - Place the DK's antenna at a known "0" point. Then, for each calibration point, place the tag that distance away from the DK. Keep it still, and press **Record**. 
+    - Once done, press **Write calibration to DK**. The **Live** view will now show the calibrated values.
+    - **Reset to uncalibrated** clears the stored calibration.
+
+    Note: A minimum of 4 calibration distances are needed, but not all of them need to be used. You can select which ones you would like to use or skip.
+
+4. **Advanced**
+    - The **Advanced** checkbox at the top shows extra readouts and options: the individual measurements, custom calibration distances, seconds per calibration reading, choosing which measurements go into the calibration, and CSV export.
+
+Redo the calibration if the setup or environment changes.
+
+## How it works
 
 This demo is built on top of the Channel Sounding samples available through the nRF Connect SDK.
 
-- Initiator: a modified and expanded version of [Channel Sounding Initiator with Ranging Requestor](https://nrfconnectdocs.nordicsemi.com/ncs/latest/nrf/samples/bluetooth/channel_sounding/ras_initiator/README.html). Source code in [firmware_source](firmware_source/).
+**Reflector**: Taken as it is from [Channel Sounding Reflector with Ranging Responder](https://nrfconnectdocs.nordicsemi.com/ncs/latest/nrf/samples/bluetooth/channel_sounding/ras_reflector/README.html), built for `nrf54l15tag/nrf54l15/cpuapp`.
 
-- Reflector: the unmodified [Channel Sounding Reflector with Ranging Responder](https://nrfconnectdocs.nordicsemi.com/ncs/latest/nrf/samples/bluetooth/channel_sounding/ras_reflector/README.html), built for `nrf54l15tag/nrf54l15/cpuapp`.
+**Initiator**: Expanded version of [Channel Sounding Initiator with Ranging Requestor](https://nrfconnectdocs.nordicsemi.com/ncs/latest/nrf/samples/bluetooth/channel_sounding/ras_initiator/README.html). Source code in [firmware_source](firmware_source/).
 
-## Additions
-
-- Uses both tag antennas and combines five measurements (Path 0's IFFT, phase slope, and RTT; Path 1's IFFT and phase slope) into one calibrated value.
-
-- Each measurement gets a linear correction (`a * measured + b`, clamped at 0) and a weight. The final result is then the weighted average.
-
+- Uses both tag antennas and combines five measurements (Path 0's IFFT, phase slope, and RTT; Path 1's IFFT and phase slope) into the final calibrated value.
+- Each separate measurement gets a linear correction (`a * value + b`, clamped at 0) and a weight. The final result is then the weighted average.
 - With no calibration stored, the result is the mean of the five measurements.
-
 - A Zephyr shell allows for reading, writing and clearing the calibration, which is stored in non-volatile memory and survives a reset.
-
-- `cs_calibration_tool.html` is an offline web app with two functions:
-
-  - Live - A plot of distance measurements as they arrive in real-time.
-  - Calibrate - A guided calibration, which then writes the calibration data to the DK over serial.
-
-## Pre-built firmware (ready to flash)
-
-Built with NCS v3.5.0-preview5, ready to flash with `nrfutil` or nRF Connect for Desktop's Programmer app:
-
-- `firmware_binaries/initiator_nrf54l15dk.hex`: initiator for the nRF54L15 DK
-- `firmware_binaries/reflector_nrf54l15tag.hex`: reflector for the nRF54L15 Tag
 
 ## Build from source
 
@@ -41,18 +59,6 @@ nrfutil sdk-manager toolchain launch --ncs-version=v3.5.0-preview5 --chdir <ncs>
 ```
 
 Build and flash the reflector sample for the tag as described in its documentation.
-
-## Use the tool
-
-1. Open `cs_calibration_tool.html` in Chrome or Edge and click **Connect DK**. Pick the DK's **second** serial port. The **Metric / Imperial** toggle at the top changes the units everywhere.
-
-2. **Live** shows a 10 s plot with a moving average.
-
-3. To calibrate, open **Calibrate** and put the DK's antenna at a known "0" point. For each calibration distance, position the tag there, hold it still and press **Record**. Not all distances need to be used. Once done, untick any path/method you don't want included in the calibration, then press **Write calibration to DK**. The **Live** view will now show the calibrated values.
-
-4. **Reset to uncalibrated** clears the stored calibration.
-
-Redo the calibration if the antennas, tag orientation or environment change. It corrects scale and offset, not multipath.
 
 ## Shell commands
 
