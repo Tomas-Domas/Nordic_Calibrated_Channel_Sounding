@@ -2,46 +2,56 @@
 
 An easy way to calibrate and demo Channel Sounding on Nordic hardware. It pairs an nRF54L15-DK (initiator) with an nRF54L15-Tag (reflector) and provides a locally-run web app for viewing data and performing the calibration steps.
 
+For any questions or feedback, email me at tomas.mejia@nordicsemi.no
+
 ## Download
 
-Everything needed is attached to the [latest release](https://github.com/Tomas-Domas/Nordic_Calibrated_Channel_Sounding/releases/latest):
+Everything needed is attached to the [latest release](https://github.com/Tomas-Domas/Nordic_Calibrated_Channel_Sounding/releases/latest). Download the 3 necessary files:
 
+- `cs_calibration_tool.html`: the web app
 - `initiator_nrf54l15dk.hex`: initiator firmware for the nRF54L15 DK
 - `reflector_nrf54l15tag.hex`: reflector firmware for the nRF54L15 Tag
-- `cs_calibration_tool.html`: the web app
 
-Optionally, you can find the files in this repo (hex files built with NCS v3.5.0-preview5 in [firmware_binaries](firmware_binaries/)).
+Optionally, you can clone this repo (hex files built with NCS v3.5.0-preview5 in [firmware_binaries](firmware_binaries/)).
 
 ## How to use
 
+### Materials
+
+- nRF54L15-DK + USB cable
+- nRF54L15-Tag + coin cell battery
+- A tape measure or meter/yard stick
+- The 3 files listed in the Download section
+
+### Instructions
+
 1. **Program**
-   - Using `nrfutil` or nRF Connect for Desktop's Programmer app, flash the reflector firmware to the Tag and the initiator firmware to the DK. 
+   - Using `nrfutil` or nRF Connect for Desktop's Programmer app, flash the Tag with the reflector firmware and the DK with the initiator firmware.
    - Verify that the DK and Tag are able to talk to each other by checking that the Tag's red LED turns on.
 
 2. **Connect and Live View**
     - Open `cs_calibration_tool.html` in Chrome or Edge (Firefox unfortunately isn't supported).
-    - With the DK plugged-in to the computer, click **Connect DK**. Pick the DK's **second** serial port in the pop-up window.
-    - Once the DK is connected to the web app, the plot should start showing incoming data. If not, disconnect and try the other serial port.
+    - With the DK plugged-in to the computer, click **Connect DK**. Pick the DK's first serial port in the pop-up window.
+    - Once the DK is connected to the web app, the plot should start showing incoming data. If not, click **Disconnect** and try again with the second serial port.
     - Optionally, you can change the measurement units with the **Metric / Imperial** toggle at the top.
 
 3. **Calibrate**
     - Press the **Calibrate** button to switch to the calibration screen. 
-    - Place the DK's antenna at a known "0" point. Then, for each calibration point, place the tag that distance away from the DK. Keep it still, and press **Record**. 
-    - Once done, press **Write calibration to DK**. The **Live** view will now show the calibrated values.
+    - Using the tape measure as reference, place the DK's antenna (the edge with the Nordic logo) at the 0 point. Then, for each calibration point listed on the app, position the tag that distance away from the DK. Press **Record** and keep it still until it shows **Saved**. 
+    - Once 4 or more points have been recorded, press **Write calibration to DK**. The app should output a success message, and the **Live** view will now show calibrated readings.
     - **Reset to uncalibrated** clears the stored calibration.
+    - Redo the calibration if the setup or environment changes.
 
-    Note: A minimum of 4 calibration distances are needed, but not all of them need to be used. You can select which ones you would like to use or skip.
+    Note: A minimum of 4 calibration distances are needed, but not all the distances listed need to be used. You can use the arrows to select which ones you would like to use or skip, or select custom distances by enabling the Advanced options.
 
 4. **Advanced**
-    - The **Advanced** checkbox at the top shows extra readouts and options: the individual measurements, custom calibration distances, seconds per calibration reading, choosing which measurements go into the calibration, and CSV export.
-
-Redo the calibration if the setup or environment changes.
+    - The **Advanced** checkbox at the top shows extra readouts and options: the individual measurement channels, custom calibration distances, seconds per calibration reading, choosing which measurement channels go into the calibration, and raw CSV export.
 
 ## How it works
 
 This demo is built on top of the Channel Sounding samples available through the nRF Connect SDK.
 
-**Reflector**: Taken as it is from [Channel Sounding Reflector with Ranging Responder](https://nrfconnectdocs.nordicsemi.com/ncs/latest/nrf/samples/bluetooth/channel_sounding/ras_reflector/README.html), built for `nrf54l15tag/nrf54l15/cpuapp`.
+**Reflector**: Taken as-is from [Channel Sounding Reflector with Ranging Responder](https://nrfconnectdocs.nordicsemi.com/ncs/latest/nrf/samples/bluetooth/channel_sounding/ras_reflector/README.html), built for `nrf54l15tag/nrf54l15/cpuapp`.
 
 **Initiator**: Expanded version of [Channel Sounding Initiator with Ranging Requestor](https://nrfconnectdocs.nordicsemi.com/ncs/latest/nrf/samples/bluetooth/channel_sounding/ras_initiator/README.html). Source code in [firmware_source](firmware_source/).
 
@@ -67,7 +77,7 @@ These Zephyr shell commands are called in the background by the web app, and don
 | Command | Action |
 | --- | --- |
 | `cal get` | Print the active calibration |
-| `cal set <points> <rmse_m> <a b w ×5>` | Validate, store and activate |
+| `cal set <points> <rmse_m> <a b w x5>` | Validate, store and activate |
 | `cal clear` | Erase it and use the plain average |
 
 Estimate order: IFFT p0, phase slope p0, RTT p0, IFFT p1, phase slope p1.
