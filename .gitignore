@@ -3,5 +3,6 @@
 *~
 
 # build
-/firmware_source/build*/
+/initiator_source/build*/
+/reflector_source/build*/
 build.log

@@ -1,0 +1,32 @@
+#
+# SPDX-License-Identifier: LicenseRef-Nordic-5-Clause
+#
+
+menu "Channel Sounding reflector with IMU reporting"
+
+config CS_IMU_REPORTING
+	bool "Report BMI270 IMU data to the initiator"
+	depends on SENSOR
+	help
+	  Adds a custom GATT service. While the initiator is subscribed, the IMU is sampled
+	  and the samples are sent as notifications. Needs a board with a BMI270 node labelled
+	  bmi270 (the nRF54L15 Tag).
+
+config CS_IMU_RATE_HZ
+	int "IMU sample rate"
+	depends on CS_IMU_REPORTING
+	range 10 100
+	default 50
+
+config CS_IMU_SAMPLES_PER_NOTIFY
+	int "IMU samples per notification"
+	depends on CS_IMU_REPORTING
+	range 1 8
+	default 5
+	help
+	  More samples per notification means fewer notifications competing with the ranging
+	  data transfer, at the cost of latency.
+
+endmenu
+
+source "Kconfig.zephyr"

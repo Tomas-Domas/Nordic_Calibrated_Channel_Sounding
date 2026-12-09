@@ -26,6 +26,9 @@
 #include <dk_buttons_and_leds.h>
 
 #include "cs_calibration.h"
+#if defined(CONFIG_CS_IMU_SUBSCRIBE)
+#include "imu_client.h"
+#endif
 
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(app_main, LOG_LEVEL_INF);
@@ -380,6 +383,23 @@ static void ranging_data_cb(struct bt_conn *conn, uint16_t ranging_counter, int 
 	cs_de_quality_t quality = cs_de_calc(&m_cs_de_report);
 
 	if (quality == CS_DE_QUALITY_OK) {
+		/* Per-procedure estimates, before the sliding median below. For offline filter work:
+		 * CSI,<ifft0>,<slope0>,<rtt0>,<ifft1>,<slope1>,<rtt1>,<tone_quality0>,<tone_quality1>
+		 * (tone quality: 0 = ok, 1 = bad; nan estimates for a missing antenna path).
+		 */
+		const cs_de_dist_estimates_t *e0 = &m_cs_de_report.distance_estimates[0];
+		const bool two_aps = m_cs_de_report.n_ap > 1;
+		const cs_de_dist_estimates_t *e1 =
+			two_aps ? &m_cs_de_report.distance_estimates[1] : e0;
+
+		LOG_INF("CSI,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%d,%d", (double)e0->ifft,
+			(double)e0->phase_slope, (double)e0->rtt,
+			(double)(two_aps ? e1->ifft : (float)NAN),
+			(double)(two_aps ? e1->phase_slope : (float)NAN),
+			(double)(two_aps ? e1->rtt : (float)NAN),
+			m_cs_de_report.tone_quality[0] != CS_DE_TONE_QUALITY_OK,
+			two_aps ? m_cs_de_report.tone_quality[1] != CS_DE_TONE_QUALITY_OK : 1);
+
 		for (uint8_t ap = 0; ap < m_cs_de_report.n_ap; ap++) {
 			if (m_cs_de_report.tone_quality[ap] == CS_DE_TONE_QUALITY_OK ||
 			    isfinite(m_cs_de_report.distance_estimates[ap].rtt)) {
@@ -938,6 +958,11 @@ int main(void)
 	}
 
 	k_sem_take(&sem_discovery_done, K_FOREVER);
+
+#if defined(CONFIG_CS_IMU_SUBSCRIBE)
+	/* Optional: a peer without the IMU service (a stock reflector) is simply skipped. */
+	(void)imu_client_start(connection);
+#endif
 
 	const struct bt_le_cs_set_default_settings_param default_settings = {
 		.enable_initiator_role = true,

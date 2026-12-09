@@ -38,6 +38,13 @@ config SAMPLE_RAS_INITIATOR_STEP_MODE_3
 
 endchoice
 
+config CS_IMU_SUBSCRIBE
+	bool "Receive IMU data from the Tag"
+	default y
+	help
+	  After connecting, look for the Tag's IMU service and subscribe to it. Each sample is
+	  printed as an IMU, line. A peer without the service is handled and nothing changes.
+
 endmenu
 
 source "Kconfig.zephyr"

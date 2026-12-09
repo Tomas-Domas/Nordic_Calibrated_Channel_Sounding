@@ -53,7 +53,7 @@ This demo is built on top of the Channel Sounding samples available through the 
 
 **Reflector**: Taken as-is from [Channel Sounding Reflector with Ranging Responder](https://nrfconnectdocs.nordicsemi.com/ncs/latest/nrf/samples/bluetooth/channel_sounding/ras_reflector/README.html), built for `nrf54l15tag/nrf54l15/cpuapp`.
 
-**Initiator**: Expanded version of [Channel Sounding Initiator with Ranging Requestor](https://nrfconnectdocs.nordicsemi.com/ncs/latest/nrf/samples/bluetooth/channel_sounding/ras_initiator/README.html). Source code in [firmware_source](firmware_source/).
+**Initiator**: Expanded version of [Channel Sounding Initiator with Ranging Requestor](https://nrfconnectdocs.nordicsemi.com/ncs/latest/nrf/samples/bluetooth/channel_sounding/ras_initiator/README.html). Source code in [initiator_source](initiator_source/).
 
 - Uses both tag antennas and combines five measurements (Path 0's IFFT, phase slope, and RTT; Path 1's IFFT and phase slope) into the final calibrated value.
 - Each separate measurement gets a linear correction (`a * value + b`, clamped at 0) and a weight. The final result is then the weighted average.
@@ -62,13 +62,15 @@ This demo is built on top of the Channel Sounding samples available through the 
 
 ## Build from source
 
+`./build_firmware.sh` builds both images and copies them into `firmware_binaries/` (`./build_firmware.sh initiator` or `reflector` builds just one). Set `NCS_DIR` if your SDK isn't in `~/ncs/v3.5.0-preview5`. The manual command for the initiator is below.
+
 Tested on NCS v3.5.0-preview5. Replace `<repo>` with the absolute path of this repository and `<ncs>` with your NCS install folder (the build runs inside `<ncs>/v3.5.0-preview5`, so relative paths won't work):
 
 ```
-nrfutil sdk-manager toolchain launch --ncs-version=v3.5.0-preview5 --chdir <ncs>/v3.5.0-preview5 -- west build --sysbuild -b nrf54l15dk/nrf54l15/cpuapp -d <repo>/firmware_source/build <repo>/firmware_source
+nrfutil sdk-manager toolchain launch --ncs-version=v3.5.0-preview5 --chdir <ncs>/v3.5.0-preview5 -- west build --sysbuild -b nrf54l15dk/nrf54l15/cpuapp -d <repo>/initiator_source/build <repo>/initiator_source
 ```
 
-Build and flash the reflector sample for the tag as described in its documentation.
+The reflector source, with the Tag's IMU reporting added, is in [reflector_source](reflector_source/). Build it the same way with `-b nrf54l15tag/nrf54l15/cpuapp` and `<repo>/reflector_source`. The images in `firmware_binaries/` are still the stock reflector and the initiator from `main`.
 
 ## Shell commands
 
