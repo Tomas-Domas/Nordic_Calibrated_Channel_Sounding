@@ -59,6 +59,7 @@ This demo is built on top of the Channel Sounding samples available through the 
 - Each separate measurement gets a linear correction (`a * value + b`, clamped at 0) and a weight. The final result is then the weighted average.
 - With no calibration stored, the result is the mean of the five measurements.
 - A Zephyr shell allows for reading, writing and clearing the calibration, which is stored in non-volatile memory and survives a reset.
+- **IMU filter.** The Tag's IMU (see [reflector_source](reflector_source/)) tells the DK when the Tag moves. The calibrated result then goes through a small Kalman filter ([cs_kalman.c](initiator_source/src/cs_kalman.c)) that smooths hard while the Tag is still and follows quickly while it moves. The web app shows this filtered distance. With a stock reflector (no IMU) the filter is skipped and the plain calibrated result is reported. Set `CONFIG_CS_FILTER=n` to turn it off. The filter was developed and tested offline with the tools in [analysis](analysis/).
 
 ## Build from source
 
@@ -70,7 +71,7 @@ Tested on NCS v3.5.0-preview5. Replace `<repo>` with the absolute path of this r
 nrfutil sdk-manager toolchain launch --ncs-version=v3.5.0-preview5 --chdir <ncs>/v3.5.0-preview5 -- west build --sysbuild -b nrf54l15dk/nrf54l15/cpuapp -d <repo>/initiator_source/build <repo>/initiator_source
 ```
 
-The reflector source, with the Tag's IMU reporting added, is in [reflector_source](reflector_source/). Build it the same way with `-b nrf54l15tag/nrf54l15/cpuapp` and `<repo>/reflector_source`. The images in `firmware_binaries/` are still the stock reflector and the initiator from `main`.
+The reflector source, with the Tag's IMU reporting added, is in [reflector_source](reflector_source/). Build it the same way with `-b nrf54l15tag/nrf54l15/cpuapp` and `<repo>/reflector_source`. The images in `firmware_binaries/` are built from the sources in this branch: the initiator with the IMU filter and the reflector with IMU reporting.
 
 ## Shell commands
 
@@ -84,4 +85,4 @@ These Zephyr shell commands are called in the background by the web app, and don
 
 Estimate order: IFFT p0, phase slope p0, RTT p0, IFFT p1, phase slope p1.
 
-Each result is logged as `CS,<five raw estimates in m>,<result>,<number used>`. `nan` marks a missing estimate.
+Each result is logged as `CS,<five raw estimates in m>,<result>,<number used>,<filtered>,<avg5>`. `nan` marks a missing estimate. `result` is the calibrated distance with no smoothing, `filtered` is the same value after the IMU filter (equal to `result` when there is no IMU data) and `avg5` is the plain average of the last 5 results. The Live view of the web app can show any of the three. Older firmware has no last two fields.

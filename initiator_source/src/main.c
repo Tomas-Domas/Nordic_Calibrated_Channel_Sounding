@@ -26,6 +26,7 @@
 #include <dk_buttons_and_leds.h>
 
 #include "cs_calibration.h"
+#include "cs_filter.h"
 #if defined(CONFIG_CS_IMU_SUBSCRIBE)
 #include "imu_client.h"
 #endif
@@ -866,16 +867,23 @@ static void calibrated_distance_print(void)
 		return;
 	}
 
-	LOG_INF("Calibrated distance: %.2f meters (%u of %d estimates used)", (double)result,
+	/* The Kalman filter works on the calibrated result and needs the Tag's IMU. */
+	float filtered, avg5;
+
+	cs_filter_update(result, &filtered, &avg5);
+
+	LOG_INF("Calibrated distance: %.2f meters (%u of %d estimates used)", (double)filtered,
 		used, CS_CAL_NUM_SERIES);
 
 	/* Machine-readable line for the calibration tool: raw estimates in meters (ifft_p0,
-	 * phase_slope_p0, rtt_p0, ifft_p1, phase_slope_p1), then the result and the count.
+	 * phase_slope_p0, rtt_p0, ifft_p1, phase_slope_p1), the calibrated result, the count, and
+	 * the Kalman-filtered distance (equal to the result when there is no IMU data) and the
+	 * plain average of the last 5 results.
 	 */
-	LOG_INF("CS,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%u", (double)measured[CS_CAL_IFFT_P0],
+	LOG_INF("CS,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%u,%.4f,%.4f", (double)measured[CS_CAL_IFFT_P0],
 		(double)measured[CS_CAL_PHASE_SLOPE_P0], (double)measured[CS_CAL_RTT_P0],
 		(double)measured[CS_CAL_IFFT_P1], (double)measured[CS_CAL_PHASE_SLOPE_P1],
-		(double)result, used);
+		(double)result, used, (double)filtered, (double)avg5);
 }
 
 static void distance_estimates_print(uint8_t ap)

@@ -4,6 +4,7 @@
 #include <zephyr/logging/log.h>
 #include <bluetooth/gatt_dm.h>
 
+#include "cs_filter.h"
 #include "imu_client.h"
 
 #if defined(CONFIG_CS_IMU_SUBSCRIBE)
@@ -45,10 +46,14 @@ static uint8_t notify_cb(struct bt_conn *conn, struct bt_gatt_subscribe_params *
 	for (uint8_t i = 0; i < count; i++) {
 		const uint8_t *s = &p[HEADER_LEN + i * SAMPLE_LEN];
 
-		LOG_INF("IMU,%u,%u,%u,%d,%d,%d,%d,%d,%d", now, seq, sys_get_le32(&s[0]),
-			(int16_t)sys_get_le16(&s[4]), (int16_t)sys_get_le16(&s[6]),
-			(int16_t)sys_get_le16(&s[8]), (int16_t)sys_get_le16(&s[10]),
-			(int16_t)sys_get_le16(&s[12]), (int16_t)sys_get_le16(&s[14]));
+		const int16_t acc[3] = {(int16_t)sys_get_le16(&s[4]), (int16_t)sys_get_le16(&s[6]),
+					(int16_t)sys_get_le16(&s[8])};
+		const int16_t gyr[3] = {(int16_t)sys_get_le16(&s[10]), (int16_t)sys_get_le16(&s[12]),
+					(int16_t)sys_get_le16(&s[14])};
+
+		cs_filter_imu_sample(acc, gyr);
+		LOG_INF("IMU,%u,%u,%u,%d,%d,%d,%d,%d,%d", now, seq, sys_get_le32(&s[0]), acc[0],
+			acc[1], acc[2], gyr[0], gyr[1], gyr[2]);
 	}
 
 	return BT_GATT_ITER_CONTINUE;

@@ -45,6 +45,15 @@ config CS_IMU_SUBSCRIBE
 	  After connecting, look for the Tag's IMU service and subscribe to it. Each sample is
 	  printed as an IMU, line. A peer without the service is handled and nothing changes.
 
+config CS_FILTER
+	bool "Filter the distance with the Tag's IMU"
+	default y
+	depends on CS_IMU_SUBSCRIBE
+	help
+	  Run the distance through a Kalman filter that uses the Tag's motion (from its IMU) to decide
+	  how much to smooth. It is reported as the last field of the CS, line. A peer without an IMU
+	  gets the unfiltered distance.
+
 endmenu
 
 source "Kconfig.zephyr"

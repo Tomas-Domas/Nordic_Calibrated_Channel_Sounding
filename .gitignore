@@ -6,3 +6,12 @@
 /initiator_source/build*/
 /reflector_source/build*/
 build.log
+
+# analysis
+/analysis/*
+/analysis/.venv/
+/analysis/out/
+/analysis/data/*
+!/analysis/data/.gitkeep
+__pycache__/
+.pytest_cache/

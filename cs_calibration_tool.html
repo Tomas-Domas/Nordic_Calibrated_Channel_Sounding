@@ -38,6 +38,7 @@ header .sub { color: var(--muted); margin-top: 2px; }
 .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 16px; min-width: 0; }
 .notice { border: 1px solid var(--line); border-left: 3px solid var(--warn); background: var(--surface); padding: 10px 12px; border-radius: 6px; }
 body:not(.adv) .adv-only { display: none !important; }
+body.adv .simple-only { display: none !important; }
 button, input, select { font: inherit; color: inherit; }
 button { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 7px 12px; cursor: pointer; min-height: 34px; }
 button:hover:not(:disabled) { border-color: var(--muted); }
@@ -64,6 +65,10 @@ details { margin-top: 12px; } summary { cursor: pointer; color: var(--muted); fo
 .fig .k { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
 .fig .v { font-family: var(--mono); font-size: 28px; margin-top: 4px; font-variant-numeric: tabular-nums; }
 .fig .v small { font-size: 13px; color: var(--muted); }
+.fig.tog { cursor: pointer; }
+body:not(.adv) #tgKf { cursor: default; }
+.fig.tog[aria-pressed="false"] { opacity: .45; }
+.fig.tog:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .sw { width: 10px; height: 10px; border-radius: 2px; flex: none; display: inline-block; }
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; align-content: start; }
 .tile { border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; min-width: 0; }
@@ -91,7 +96,9 @@ canvas { display: block; width: 100%; height: clamp(280px, 50vh, 500px); }
 .chart { width: 100%; height: auto; display: block; }
 .chart text { font-family: var(--mono); font-size: 11px; fill: var(--muted); }
 .chart .grid { stroke: var(--line); stroke-width: 1; }
-.chart .ideal { stroke: var(--muted); stroke-dasharray: 4 4; fill: none; }
+.chart .ideal { stroke: var(--accent); stroke-width: 1.75; stroke-dasharray: 7 5; fill: none; }
+.legend button.main { font-weight: 600; border-color: var(--ink); }
+.legend button.main .sw { width: 22px; height: 5px; border-radius: 3px; }
 .chart .ln { fill: none; stroke-width: 2; }
 .scroll { overflow-x: auto; }
 table { border-collapse: collapse; width: 100%; font-size: 13px; }
@@ -149,15 +156,15 @@ td small { color: var(--muted); } td.l { font-family: var(--font); }
   <!-- ===== Live ===== -->
   <section id="viewLive" class="stack" role="tabpanel" aria-labelledby="tabLive">
     <div class="figs">
-      <div class="fig"><div class="k">Distance from the DK</div><div class="v"><span id="vRes">–</span> <small class="ul">m</small></div></div>
-      <div class="fig"><div class="k"><span class="sw" style="background:var(--accent)"></span><span id="maLabel">Moving average</span></div><div class="v"><span id="vMa">–</span> <small class="ul">m</small></div></div>
+      <div class="fig tog" id="tgKf" role="button" tabindex="0" aria-pressed="true" title="Click to show or hide on the plot"><div class="k"><span class="sw" style="background:var(--accent)"></span><span id="kfLabel">Distance</span></div><div class="v"><span id="vKf">–</span> <small class="ul">m</small></div></div>
+      <div class="fig tog adv-only" id="tgAvg" role="button" tabindex="0" aria-pressed="true" title="Click to show or hide on the plot"><div class="k"><span class="sw" style="background:var(--s-p0)"></span>5-sample average</div><div class="v"><span id="vAvg">–</span> <small class="ul">m</small></div></div>
+      <div class="fig tog adv-only" id="tgRaw" role="button" tabindex="0" aria-pressed="true" title="Click to show or hide on the plot"><div class="k"><span class="sw" style="background:var(--muted)"></span>No smoothing</div><div class="v"><span id="vRes">–</span> <small class="ul">m</small></div></div>
       <div class="fig adv-only"><div class="k">Sample rate</div><div class="v"><span id="vRate">–</span> <small>Hz</small></div></div>
       <div class="fig adv-only"><div class="k">Estimates used</div><div class="v"><span id="vUsed">–</span> <small>of 5</small></div></div>
     </div>
     <div class="panel">
       <div class="row" style="justify-content:space-between; margin-bottom:10px">
         <div class="row">
-          <label class="inline adv-only" for="maN">Average of last <input type="number" id="maN" min="1" max="30" value="5" style="width:4.2em"> samples</label>
           <label class="inline adv-only" for="showRaw"><input type="checkbox" id="showRaw"> Show the five raw estimates</label>
         </div>
         <span id="frozenNote" class="muted" hidden>Frozen: the DK is disconnected. Hover the plot to read values.</span>
@@ -214,7 +221,7 @@ td small { color: var(--muted); } td.l { font-family: var(--font); }
     <section class="panel" aria-labelledby="h-res">
       <h2 id="h-res">Results</h2>
       <div class="stack">
-        <div class="legend adv-only" id="legend"></div>
+        <div class="legend" id="legend"></div>
         <div id="chartBox"></div>
         <div class="scroll adv-only" id="tableBox"></div>
       </div>
@@ -261,12 +268,13 @@ var Core = (function () {
     return isFinite(v) ? v : NaN;
   }
 
-  // CS,<ifft_p0>,<phase_slope_p0>,<rtt_p0>,<ifft_p1>,<phase_slope_p1>,<result>,<used>
+  // CS,<ifft_p0>,<phase_slope_p0>,<rtt_p0>,<ifft_p1>,<phase_slope_p1>,<result>,<used>[,<filtered>,<avg5>]
+  // The last two fields (Kalman-filtered distance, 5-sample average) come from newer firmware.
   function parseCS(line) {
-    var m = /\bCS,([^\s,]+(?:,[^\s,]+){6})/.exec(line);
+    var m = /\bCS,([^\s,]+(?:,[^\s,]+){6,8})/.exec(line);
     if (!m) return null;
     var f = m[1].split(",");
-    return { raw: f.slice(0, 5).map(toNum), result: toNum(f[5]), used: parseInt(f[6], 10) };
+    return { raw: f.slice(0, 5).map(toNum), result: toNum(f[5]), used: parseInt(f[6], 10), filtered: f.length > 7 ? toNum(f[7]) : NaN, avg5: f.length > 8 ? toNum(f[8]) : NaN };
   }
 
   // CAL,<stored|default>,<points>,<rmse>,<a b w> x5
@@ -438,9 +446,10 @@ var Core = (function () {
   var $ = function (id) { return document.getElementById(id); };
   var STORE = "cs-calibration-tool-v3", OLD_STORE = "cs-calibration-tool-v2";
   var state = {
-    tab: "live", system: "metric", sel: 0, dur: 5, maN: 5, showRaw: false, adv: false,
+    tab: "live", system: "metric", sel: 0, dur: 5, showRaw: false, adv: false,
     marks: Core.DEFAULT_MARKS.metric.slice(),
-    runs: {}, vis: { i0: true, p0: true, r0: true, i1: true, p1: true, cal: true },
+    runs: {}, vis: { i0: true, p0: true, r0: true, i1: true, p1: true, cal: true, pre: true, ideal: true },
+    live: { raw: true, avg: true, kf: true },
     use: { i0: true, p0: true, r0: true, i1: true, p1: true }
   };
   var samples = [];            // live: { t, v, raw }
@@ -458,6 +467,9 @@ var Core = (function () {
       }
       if (s && s.runs && s.marks) { for (var k in s) { state[k] = s[k]; } }
     } catch (e) {}
+    if (state.vis.pre === undefined) state.vis.pre = true;   // saved by an older version
+    if (state.vis.ideal === undefined) state.vis.ideal = true;
+    if (!state.live) state.live = { raw: true, avg: true, kf: true };
   }
 
   // ---- helpers ----
@@ -496,7 +508,7 @@ var Core = (function () {
       sampleEpoch = epoch;
     }
     var tl = real + offset;
-    if (Core.finite(cs.result)) { samples.push({ t: tl, v: cs.result, raw: cs.raw }); while (samples.length && samples[0].t < tl - 60) samples.shift(); }
+    if (Core.finite(cs.result)) { samples.push({ t: tl, v: cs.result, f: cs.filtered, m: cs.avg5, raw: cs.raw }); while (samples.length && samples[0].t < tl - 60) samples.shift(); }
     latest = { raw: cs.raw, t: now };
     if (rec) rec.rows.push([Math.round(now - rec.t0)].concat(cs.raw.map(function (v) { return Core.finite(v) ? v : null; })));
     updateTiles();
@@ -651,7 +663,6 @@ var Core = (function () {
   var mouseX = null, pickPending = false, pinT = null;
   cv.addEventListener("mousemove", function (e) { mouseX = e.clientX - cv.getBoundingClientRect().left; pickPending = true; });
   cv.addEventListener("mouseleave", function () { mouseX = null; pickPending = false; pinT = null; });
-  function maN() { var n = parseInt($("maN").value, 10); return isFinite(n) ? Math.max(1, Math.min(30, n)) : 5; }
 
   function draw() {
     requestAnimationFrame(draw);
@@ -660,13 +671,24 @@ var Core = (function () {
     // Without a connection the time axis stops at the last sample, so the plot can be studied.
     // It also holds after reconnecting until the first new sample arrives.
     var frozen = (!source || sampleEpoch !== epoch) && samples.length > 0;
-    var WIN = 10, t = frozen ? samples[samples.length - 1].t : performance.now() / 1000 + offset, t0 = t - WIN, n = maN();
+    var WIN = 10, t = frozen ? samples[samples.length - 1].t : performance.now() / 1000 + offset, t0 = t - WIN, n = 5;
     $("frozenNote").hidden = !(!source && samples.length > 0);
     var data = [], sum = 0, uk = uf();   // values below are converted to the display unit
-    for (var i = 0; i < samples.length; i++) { sum += samples[i].v; if (i >= n) sum -= samples[i - n].v; data.push({ t: samples[i].t, v: samples[i].v * uk, a: sum / Math.min(n, i + 1) * uk, raw: samples[i].raw.map(function (r) { return r * uk; }) }); }
+    // v: no smoothing, m: 5-sample average (the DK's own, or worked out here for older firmware),
+    // f: Kalman filter (only from firmware with the IMU filter)
+    for (var i = 0; i < samples.length; i++) {
+      var sm = samples[i];
+      sum += sm.v; if (i >= n) sum -= samples[i - n].v;
+      data.push({ t: sm.t, v: sm.v * uk, m: (Core.finite(sm.m) ? sm.m : sum / Math.min(n, i + 1)) * uk, f: sm.f * uk,
+        raw: sm.raw.map(function (r) { return r * uk; }) });
+    }
+    // The simple view shows only the Kalman filter (the best of the three). Without it, from older
+    // firmware or a Tag with no IMU, it falls back to the 5-sample average. Advanced shows all three.
+    var lastD = data.length ? data[data.length - 1] : null, hasKf = !!lastD && Core.finite(lastD.f);
+    function show(k) { return state.adv ? !!state.live[k] : (k === "kf" ? hasKf : k === "avg" ? !hasKf : false); }
     var vis = data.filter(function (s) { return s.t >= t0 - 0.5; });
     var hi = -Infinity;
-    vis.forEach(function (s) { if (s.t >= t0) { hi = Math.max(hi, s.v, s.a); if (state.showRaw && state.adv) s.raw.forEach(function (r) { if (Core.finite(r)) hi = Math.max(hi, r); }); } });
+    vis.forEach(function (s) { if (s.t >= t0) { if (show("raw")) hi = Math.max(hi, s.v); if (show("avg")) hi = Math.max(hi, s.m); if (show("kf") && Core.finite(s.f)) hi = Math.max(hi, s.f); if (!isFinite(hi)) hi = Math.max(s.v, s.m); if (state.showRaw && state.adv) s.raw.forEach(function (r) { if (Core.finite(r)) hi = Math.max(hi, r); }); } });
     var tHi = isFinite(hi) ? Math.max(hi * 1.12, 0.5 * uk) : 2 * uk;
     if (!yInit) { yHi = tHi; yInit = isFinite(hi); } else { yHi += (tHi - yHi) * 0.12; }
     var yLo = 0, ml = 46, mr = 14, mt = 12, mb = 28, pw = W - ml - mr, ph = H - mt - mb;
@@ -685,13 +707,18 @@ var Core = (function () {
       SERIES.forEach(function (sr, si) { ctx.fillStyle = cssVar(sr.css); ctx.globalAlpha = 0.7; vis.forEach(function (p) { if (Core.finite(p.raw[si])) { ctx.beginPath(); ctx.arc(X(p.t), Y(p.raw[si]), 2, 0, 6.2832); ctx.fill(); } }); });
       ctx.globalAlpha = 1;
     }
-    ctx.strokeStyle = muted; ctx.fillStyle = muted; ctx.lineWidth = 1.2; ctx.beginPath();
-    vis.forEach(function (p, j) { if (j === 0 || p.t - vis[j - 1].t > 2.5) ctx.moveTo(X(p.t), Y(p.v)); else ctx.lineTo(X(p.t), Y(p.v)); });
-    ctx.stroke();
-    vis.forEach(function (p) { ctx.beginPath(); ctx.arc(X(p.t), Y(p.v), 2.6, 0, 6.2832); ctx.fill(); });
-    ctx.strokeStyle = ma; ctx.lineWidth = 2.6; ctx.beginPath();
-    vis.forEach(function (p, j) { if (j === 0 || p.t - vis[j - 1].t > 2.5) ctx.moveTo(X(p.t), Y(p.a)); else ctx.lineTo(X(p.t), Y(p.a)); });
-    ctx.stroke(); ctx.restore();
+    // Three series, the most refined on top: no smoothing (thin, with dots), the 5-sample average, the Kalman filter.
+    function trace(key, color, width, dots) {
+      var pts = vis.filter(function (p) { return Core.finite(p[key]); });
+      ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = width; ctx.beginPath();
+      pts.forEach(function (p, j) { if (j === 0 || p.t - pts[j - 1].t > 2.5) ctx.moveTo(X(p.t), Y(p[key])); else ctx.lineTo(X(p.t), Y(p[key])); });
+      ctx.stroke();
+      if (dots) pts.forEach(function (p) { ctx.beginPath(); ctx.arc(X(p.t), Y(p[key]), 2.6, 0, 6.2832); ctx.fill(); });
+    }
+    if (show("raw")) trace("v", muted, 1.2, true);
+    if (show("avg")) trace("m", state.adv ? cssVar("--s-p0") : ma, state.adv ? 2 : 2.6, false);
+    if (show("kf")) trace("f", ma, 2.6, false);
+    ctx.restore();
     // Hover readout. The pointer picks one sample when it moves, and the readout then follows that
     // sample as it scrolls, so it does not hop between neighbours under a stationary pointer.
     if (mouseX !== null && (pickPending || pinT === null || !vis.some(function (p) { return p.t === pinT && p.t >= t0; }))) {
@@ -704,16 +731,24 @@ var Core = (function () {
     if (best) {
       var bx = Math.round(X(best.t)) + 0.5;
       ctx.strokeStyle = muted; ctx.lineWidth = 1; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(bx, mt); ctx.lineTo(bx, mt + ph); ctx.stroke(); ctx.setLineDash([]);
-      var lines = [(best.t - t).toFixed(1) + " s", "result " + best.v.toFixed(2) + " " + un(), "average " + best.a.toFixed(2) + " " + un()];
-      var bw = 118, bh = 54, bxl = bx + 10 + bw > W - mr ? bx - 10 - bw : bx + 10;
+      var lines = [(best.t - t).toFixed(1) + " s"];
+      if (show("kf") && Core.finite(best.f)) lines.push((state.adv ? "Kalman " : "") + best.f.toFixed(2) + " " + un());
+      if (show("avg")) lines.push((state.adv ? "5-avg  " : "") + best.m.toFixed(2) + " " + un());
+      if (show("raw")) lines.push("raw    " + best.v.toFixed(2) + " " + un());
+      var bw = 138, bh = 12 + lines.length * 15, bxl = bx + 10 + bw > W - mr ? bx - 10 - bw : bx + 10;
       ctx.fillStyle = cssVar("--surface"); ctx.strokeStyle = grid; ctx.fillRect(bxl, mt + 6, bw, bh); ctx.strokeRect(bxl + 0.5, mt + 6.5, bw, bh);
       ctx.fillStyle = ink; ctx.textAlign = "left"; ctx.textBaseline = "top";
       lines.forEach(function (l, i) { ctx.fillText(l, bxl + 8, mt + 12 + i * 15); });
     }
     var last = data.length ? data[data.length - 1] : null, recent = data.filter(function (p) { return p.t >= t - 5; });
     $("vRes").textContent = last ? last.v.toFixed(2) : "–";
-    $("vMa").textContent = last ? last.a.toFixed(2) : "–";
-    $("maLabel").textContent = "Moving average (" + n + ")";
+    $("vAvg").textContent = last ? last.m.toFixed(2) : "–";
+    // The first tile is the headline number. In the simple view it falls back to the average when there is no Kalman value.
+    var headFb = !state.adv && !hasKf;
+    $("vKf").textContent = last ? (headFb ? last.m : Core.finite(last.f) ? last.f : NaN).toFixed(2).replace("NaN", "–") : "–";
+    $("kfLabel").textContent = state.adv ? "Kalman filter (default)" : "Distance";
+    $("tgKf").title = last && !Core.finite(last.f) ? "Needs firmware with the IMU filter and a Tag with an IMU" : "Click to show or hide on the plot";
+    [["tgKf", "kf"], ["tgAvg", "avg"], ["tgRaw", "raw"]].forEach(function (x) { $(x[0]).setAttribute("aria-pressed", String(x[1] === "kf" && !state.adv ? true : !!state.live[x[1]])); });
     $("vRate").textContent = recent.length > 1 ? ((recent.length - 1) / Math.max(0.01, recent[recent.length - 1].t - recent[0].t)).toFixed(1) : "–";
     $("vUsed").textContent = lastUsed === null ? "–" : lastUsed;
     $("liveEmpty").hidden = samples.length > 0;
@@ -782,20 +817,27 @@ var Core = (function () {
 
   function niceMax(v) { var steps = [0.5, 1, 2, 5], st = 1; for (var i = 0; i < steps.length; i++) { st = steps[i]; if (v / st <= 7) break; } return { max: Math.ceil(v / st) * st, step: st }; }
   function renderLegend() {
-    var h = SERIES.map(function (s) { return '<button type="button" data-k="' + s.k + '" aria-pressed="' + !!state.vis[s.k] + '"><span class="sw" style="background:var(' + s.css + ')"></span>' + s.label + "</button>"; }).join("");
-    h += '<button type="button" data-k="cal" aria-pressed="' + !!state.vis.cal + '"><span class="sw" style="background:var(--ink)"></span>Calibrated (preview)</button>';
+    var h = '<button type="button" class="main" data-k="cal" aria-pressed="' + !!state.vis.cal + '"><span class="sw" style="background:var(--ink)"></span>Calibrated (preview)</button>';
+    h += '<button type="button" class="simple-only" data-k="pre" aria-pressed="' + !!state.vis.pre + '"><span class="sw" style="background:var(--bad)"></span>Before calibration (plain average)</button>';
+    h += '<button type="button" data-k="ideal" aria-pressed="' + !!state.vis.ideal + '"><span class="sw" style="background:repeating-linear-gradient(90deg,var(--accent) 0 5px,transparent 5px 8px);height:3px"></span>Ideal</button>';
+    h += SERIES.map(function (s) { return '<button type="button" class="adv-only" data-k="' + s.k + '" aria-pressed="' + !!state.vis[s.k] + '"><span class="sw" style="background:var(' + s.css + ')"></span>' + s.label + " (raw)</button>"; }).join("");
     $("legend").innerHTML = h;
   }
   function renderChart() {
     var marks = fitCache.marks, lines = [], xmax = 1, ymax = 1;
     SERIES.forEach(function (s, i) {
-      if (!state.vis[s.k]) return;
+      if (!state.adv || !state.vis[s.k]) return;   // the individual raw estimates are an Advanced view
       var r = marks.filter(function (m) { return Core.finite(m.vals[i]); }).map(function (m) { return { x: m.truth * uf(), y: m.vals[i] * uf() }; });
-      if (r.length) lines.push({ css: "var(" + s.css + ")", r: r, w: 2 });
+      if (r.length) lines.push({ css: "var(" + s.css + ")", r: r, w: 1.5, rad: 3, op: 0.6 });
     });
+    if (state.vis.pre && !state.adv) {   // in Advanced the individual lines show what it is made of
+      var plain = [1, 1, 1, 1, 1].map(function () { return { a: 1, b: 0, w: 1 }; });
+      var rp = marks.map(function (m) { return { x: m.truth * uf(), y: Core.combine(m.vals, plain).value * uf() }; }).filter(function (p) { return Core.finite(p.y); });
+      if (rp.length) lines.push({ css: "var(--bad)", r: rp, w: 2.75, rad: 4, op: 1, order: 1 });
+    }
     if (state.vis.cal) {
       var rc = marks.map(function (m, i) { return { x: m.truth * uf(), y: fitCache.ev.per[i] * uf() }; }).filter(function (p) { return Core.finite(p.y); });
-      if (rc.length) lines.push({ css: "var(--ink)", r: rc, w: 3 });
+      if (rc.length) lines.push({ css: "var(--ink)", r: rc, w: 3.75, rad: 4, op: 1, cal: true, order: 2 });
     }
     if (!lines.length) { $("chartBox").innerHTML = '<div class="empty">No marks recorded yet. Record a tape mark and its measured distances plot here against the true distance.</div>'; return; }
     lines.forEach(function (l) { l.r.forEach(function (d) { xmax = Math.max(xmax, d.x); ymax = Math.max(ymax, d.y); }); });
@@ -806,11 +848,16 @@ var Core = (function () {
     for (var y = 0; y <= Y.max + 1e-9; y += Y.step) g += '<line class="grid" x1="' + L + '" x2="' + (W2 - R) + '" y1="' + sy(y) + '" y2="' + sy(y) + '"/><text x="' + (L - 8) + '" y="' + (sy(y) + 4) + '" text-anchor="end">' + y + "</text>";
     for (var x = 0; x <= X.max + 1e-9; x += X.step) g += '<text x="' + sx(x) + '" y="' + (H2 - B + 18) + '" text-anchor="middle">' + x + "</text>";
     var im = Math.min(X.max, Y.max);
-    g += '<line class="ideal" x1="' + sx(0) + '" y1="' + sy(0) + '" x2="' + sx(im) + '" y2="' + sy(im) + '"/><text x="' + (sx(im) - 6) + '" y="' + (sy(im) + 16) + '" text-anchor="end">ideal</text>';
+    // Raw measurements are thin and translucent, the calibrated line is thick and drawn after them,
+    // and the ideal line goes on top of everything so it is never hidden.
+    lines.sort(function (a, b) { return (a.order || 0) - (b.order || 0); });
     lines.forEach(function (l) {
-      g += '<polyline class="ln" style="stroke-width:' + l.w + 'px" stroke="' + l.css + '" points="' + l.r.map(function (p) { return sx(p.x).toFixed(1) + "," + sy(p.y).toFixed(1); }).join(" ") + '"/>';
-      l.r.forEach(function (p) { g += '<circle cx="' + sx(p.x).toFixed(1) + '" cy="' + sy(p.y).toFixed(1) + '" r="3.5" fill="' + l.css + '"/>'; });
+      g += '<g opacity="' + l.op + '"><polyline class="ln" style="stroke-width:' + l.w + 'px" stroke-linejoin="round" stroke-linecap="round" stroke="' + l.css + '" points="' + l.r.map(function (p) { return sx(p.x).toFixed(1) + "," + sy(p.y).toFixed(1); }).join(" ") + '"/>';
+      l.r.forEach(function (p) { g += '<circle cx="' + sx(p.x).toFixed(1) + '" cy="' + sy(p.y).toFixed(1) + '" r="' + l.rad + '" fill="' + l.css + '"' + "/>"; });
+      g += "</g>";
     });
+    // The ideal line goes on top of everything. Lines are named in the legend, not on the plot.
+    if (state.vis.ideal) g += '<line class="ideal" x1="' + sx(0) + '" y1="' + sy(0) + '" x2="' + sx(im) + '" y2="' + sy(im) + '"/>';
     g += '<text x="' + (L + pw / 2) + '" y="' + (H2 - 6) + '" text-anchor="middle">true distance (' + un() + ')</text><text transform="translate(12 ' + (T + ph / 2) + ') rotate(-90)" text-anchor="middle">measured (' + un() + ')</text>';
     $("chartBox").innerHTML = '<svg class="chart" viewBox="0 0 ' + W2 + " " + H2 + '" role="img" aria-label="Measured versus true distance">' + g + "</svg>";
   }
@@ -919,9 +966,13 @@ var Core = (function () {
   $("btnReset").onclick = resetDk;
   $("tabLive").onclick = function () { setTab("live"); };
   $("tabCal").onclick = function () { setTab("cal"); };
-  $("maN").onchange = function () { state.maN = maN(); save(); };
+  [["tgKf", "kf"], ["tgAvg", "avg"], ["tgRaw", "raw"]].forEach(function (x) {
+    var toggle = function () { if (!state.adv && x[1] === "kf") return; state.live[x[1]] = !state.live[x[1]]; save(); };
+    $(x[0]).onclick = toggle;
+    $(x[0]).onkeydown = function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } };
+  });
   $("showRaw").onchange = function () { state.showRaw = $("showRaw").checked; save(); };
-  $("adv").onchange = function () { state.adv = $("adv").checked; document.body.classList.toggle("adv", state.adv); save(); yInit = false; resize(); };
+  $("adv").onchange = function () { state.adv = $("adv").checked; document.body.classList.toggle("adv", state.adv); save(); yInit = false; resize(); if (fitCache) renderChart(); };
   $("btnClearLive").onclick = function () { samples = []; yInit = false; lastUsed = null; };
   $("sImp").onclick = function () { setSystem("imperial"); }; $("sMet").onclick = function () { setSystem("metric"); };
   $("dur").onchange = function () { state.dur = Math.max(1, Math.min(60, parseFloat($("dur").value) || 5)); save(); };
@@ -947,7 +998,7 @@ var Core = (function () {
   load();
   buildTiles($("liveTiles"), "lt-"); buildTiles($("calTiles"), "ct-");
   $("adv").checked = !!state.adv; document.body.classList.toggle("adv", !!state.adv);
-  $("maN").value = state.maN; $("showRaw").checked = !!state.showRaw; $("dur").value = state.dur;
+  $("showRaw").checked = !!state.showRaw; $("dur").value = state.dur;
   recompute(); paintUnits(); renderUnits(); renderDk(); renderConn(); setTab(state.tab === "cal" ? "cal" : "live");
   requestAnimationFrame(draw);
   setInterval(function () { updateTiles(); renderConn(); }, 400);
