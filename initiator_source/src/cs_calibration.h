@@ -1,11 +1,9 @@
 /** @file
- *  @brief Linear calibration of the Channel Sounding distance estimates.
+ *  @brief Calibration of the Channel Sounding distance.
  *
- *  Each estimate is corrected with calibrated = a * measured + b, and the corrected values
- *  are combined with a weighted average. Until a calibration is stored with the `cal set`
- *  shell command, the identity correction (a = 1, b = 0) with equal weights is used, so the
- *  result is the plain average of the raw estimates. Every corrected value is clamped at 0 m
- *  before it is averaged, because a distance cannot be negative.
+ *  cs_model_combine() merges the estimates, each with a built-in linear correction, into one
+ *  distance. The calibration is one more line on that result: calibrated = a * result + b. Until
+ *  one is stored with the `cal set` shell command, it is the identity (a = 1, b = 0).
  */
 
 #ifndef CS_CALIBRATION_H_

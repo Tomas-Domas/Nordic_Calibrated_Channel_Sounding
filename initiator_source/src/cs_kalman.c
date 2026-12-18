@@ -195,6 +195,13 @@ float cs_kf_update(struct cs_kf *kf, uint32_t t_ms, float z)
 		p11 = m11;
 	}
 
+	/* The speed was learned from measurements that lag behind the Tag, so it is still positive when
+	 * the Tag stops and the range would overshoot. Let it fade (first order, no expf).
+	 */
+	if (CS_KF_V_TAU_S > 0.0f) {
+		kf->v *= fmaxf(0.0f, 1.0f - dt / CS_KF_V_TAU_S);
+	}
+
 	kf->p00 = p00;
 	kf->p01 = p01;
 	kf->p11 = p11;

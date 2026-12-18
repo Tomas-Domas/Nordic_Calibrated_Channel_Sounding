@@ -141,7 +141,7 @@ td small { color: var(--muted); } td.l { font-family: var(--font); }
       </div>
       <div class="row">
         <button id="btnRead" class="adv-only" type="button">Read from DK</button>
-        <button id="btnReset" type="button" title="Erase the stored calibration. The DK goes back to the plain average of the raw estimates.">Reset to uncalibrated</button>
+        <button id="btnReset" type="button" title="Erase the stored calibration. The DK goes back to its built-in corrections.">Reset to default calibration</button>
       </div>
     </div>
     <details id="dkDetails" class="adv-only"><summary>Coefficients on the DK</summary><div class="scroll" id="dkTerms" style="margin-top:8px"></div></details>
@@ -189,6 +189,7 @@ td small { color: var(--muted); } td.l { font-family: var(--font); }
         <label class="wide" for="pts">Tape marks to visit (distance from the DK, comma separated, each with a unit: 15 cm, 1.5 m, 6 in, 2 ft)
           <input id="pts" type="text" inputmode="decimal" autocomplete="off">
         </label>
+        <div><button id="btnResetMarks" type="button" title="Go back to the standard tape marks for the selected units. Recorded readings are kept.">Reset to default distances</button></div>
       </div>
       <p class="muted" style="margin-top:10px">Put the DK at 0 and the tag at the same height. Use one setup for the whole run: a single calibration is stored on the DK.</p>
     </section>
@@ -230,7 +231,7 @@ td small { color: var(--muted); } td.l { font-family: var(--font); }
     <section class="panel" aria-labelledby="h-fit">
       <h2 id="h-fit">Write to the DK</h2>
       <div class="stack">
-        <p class="muted adv-only">Each estimate gets its own line: calibrated = scale &times; measured + offset. The DK clamps each corrected value at 0 m, then averages them with the weights below (inverse of the leave-one-out error variance). Untick an estimate to leave it out.</p>
+        <p class="muted adv-only">The DK first combines its estimates with built-in corrections (the two IFFT distances and the two phase-slope distances, trusting the phase slope only while it agrees with the IFFT distance). The calibration is one more line on that result: calibrated = scale &times; built-in result + offset.</p>
         <div class="scroll adv-only" id="fitBox"></div>
         <div class="apply">
           <p id="applySummary" class="muted"></p>
@@ -254,11 +255,11 @@ var Core = (function () {
   var SERIES = [
     { k: "i0", label: "IFFT · path 0", css: "--s-i0" },
     { k: "p0", label: "Phase slope · path 0", css: "--s-p0" },
-    { k: "r0", label: "RTT · path 0", css: "--s-r0" },
+    { k: "r0", label: "RTT · path 0", css: "--s-r0", unused: true },
     { k: "i1", label: "IFFT · path 1", css: "--s-i1" },
     { k: "p1", label: "Phase slope · path 1", css: "--s-p1" }
   ];
-  var LIMITS = { aMin: 0.05, aMax: 5, bAbs: 20, wMax: 1000, pointsMax: 10000 };
+  var LIMITS = { aMin: 0.05, aMax: 5, bAbs: 20, pointsMax: 10000 };
   var MIN_MARKS = 4;
 
   function toNum(s) {
@@ -277,15 +278,11 @@ var Core = (function () {
     return { raw: f.slice(0, 5).map(toNum), result: toNum(f[5]), used: parseInt(f[6], 10), filtered: f.length > 7 ? toNum(f[7]) : NaN, avg5: f.length > 8 ? toNum(f[8]) : NaN };
   }
 
-  // CAL,<stored|default>,<points>,<rmse>,<a b w> x5
+  // CAL,<stored|default>,<points>,<rmse>,<a>,<b>
   function parseCAL(line) {
-    var m = /\bCAL,(stored|default),(\d+),(-?[\d.]+),(\S+)/.exec(line);
+    var m = /\bCAL,(stored|default),(\d+),(-?[\d.]+),(-?[\d.]+),(-?[\d.]+)/.exec(line);
     if (!m) return null;
-    var f = m[4].split(",").map(parseFloat);
-    if (f.length !== 15 || f.some(function (x) { return !isFinite(x); })) return null;
-    var terms = [];
-    for (var i = 0; i < 5; i++) terms.push({ a: f[3 * i], b: f[3 * i + 1], w: f[3 * i + 2] });
-    return { source: m[1], points: parseInt(m[2], 10), rmse: parseFloat(m[3]), terms: terms };
+    return { source: m[1], points: parseInt(m[2], 10), rmse: parseFloat(m[3]), a: parseFloat(m[4]), b: parseFloat(m[5]) };
   }
 
   function finite(v) { return typeof v === "number" && isFinite(v); }
@@ -328,78 +325,83 @@ var Core = (function () {
 
   function round6(x) { return Math.round(x * 1e6) / 1e6; }
 
-  // marks: [{ truth: m, vals: [mean per series in SERIES order, NaN if none] }]; use: {k: bool}
-  function calibrate(marks, use) {
-    var out = [], wsum = 0;
-    SERIES.forEach(function (s, idx) {
-      var xs = [], ys = [];
-      marks.forEach(function (mk) { if (finite(mk.vals[idx])) { xs.push(mk.vals[idx]); ys.push(mk.truth); } });
-      var r = { k: s.k, idx: idx, fit: null, status: "ok", included: false, w: 0 };
-      if (xs.length < MIN_MARKS) { r.status = "few"; }
-      else {
-        r.fit = fitSeries(xs, ys);
-        if (!r.fit) r.status = "few";
-        else if (!(r.fit.a >= LIMITS.aMin && r.fit.a <= LIMITS.aMax && Math.abs(r.fit.b) <= LIMITS.bAbs)) r.status = "range";
-      }
-      r.included = r.status === "ok" && use[s.k] !== false;
-      if (r.included) { r.raw = 1 / Math.pow(Math.max(r.fit.rmseLoo, 0.02), 2); wsum += r.raw; }
-      out.push(r);
-    });
-    var terms = out.map(function (r) {
-      if (!r.included) return { a: 1, b: 0, w: 0 };
-      r.w = r.raw / wsum;
-      return { a: round6(r.fit.a), b: round6(r.fit.b), w: round6(r.w) };
-    });
-    return { series: out, terms: terms };
+  // The DK's built-in corrections (cs_calibration.c): one line for the IFFT estimates and one for the
+  // phase-slope estimates, the same for both antenna paths. The calibration is one more line on top of them.
+  var IFFT_TERM = { a: 1.0115, b: -0.8686, w: 1 }, SLOPE_TERM = { a: 0.8403, b: -1.0239, w: 1 };
+  var BUILTIN = [IFFT_TERM, SLOPE_TERM, { a: 1, b: 0, w: 0 }, IFFT_TERM, SLOPE_TERM];
+  var TAU = 1.5;
+  // The last step of the model (cs_model.c): unchanged up to 0.4 m, 0.7 times the speed up to 0.9 m, then
+  // straight back to the unchanged value at 3.5 m.
+  function nearBend(m) {
+    var vEnd = 0.4 + 0.7 * (0.9 - 0.4);
+    if (m <= 0.4) return m;
+    if (m <= 0.9) return 0.4 + 0.7 * (m - 0.4);
+    if (m <= 3.5) return vEnd + (3.5 - vEnd) / (3.5 - 0.9) * (m - 0.9);
+    return m;
   }
 
-  // Same arithmetic as the firmware: each corrected value clamped at 0, weighted average.
+  // Same arithmetic as the firmware (cs_model.c). i: mean of the corrected IFFT distances, s: mean of
+  // the corrected phase-slope distances, w = max(0, 1 - |i - s| / TAU), result (i + w s) / (1 + w), then nearBend().
   function combine(vals, terms) {
-    var s = 0, w = 0, used = 0;
-    for (var i = 0; i < terms.length; i++) {
-      var t = terms[i];
-      if (!finite(vals[i]) || !(t.w > 0)) continue;
-      s += t.w * Math.max(t.a * vals[i] + t.b, 0); w += t.w; used++;
+    var iSum = 0, iN = 0, sSum = 0, sN = 0;
+    [[0, 3, true], [1, 4, false]].forEach(function (g) {
+      [g[0], g[1]].forEach(function (k) {
+        var t = terms[k];
+        if (!finite(vals[k]) || !(t.w > 0)) return;
+        if (g[2]) { iSum += t.a * vals[k] + t.b; iN++; } else { sSum += t.a * vals[k] + t.b; sN++; }
+      });
+    });
+    if (!iN) return { value: NaN, used: 0 };
+    var i = iSum / iN, s = sN ? sSum / sN : 0, w = sN ? Math.max(0, 1 - Math.abs(i - s) / TAU) : 0;
+    return { value: nearBend(Math.max(0, (i + w * s) / (1 + w))), used: iN + (w > 0 ? sN : 0) };
+  }
+  function model(vals) { return combine(vals, BUILTIN).value; }
+
+  // marks: [{ truth: m, vals: [mean per series in SERIES order, NaN if none] }]
+  // The calibration is one line, truth = a * model + b, fitted to the built-in model's output.
+  function calibrate(marks) {
+    var xs = [], ys = [];
+    marks.forEach(function (mk) { var v = model(mk.vals); if (finite(v)) { xs.push(v); ys.push(mk.truth); } });
+    var r = { fit: null, status: "ok", a: 1, b: 0 };
+    if (xs.length < MIN_MARKS) r.status = "few";
+    else {
+      r.fit = fitSeries(xs, ys);
+      if (!r.fit) r.status = "few";
+      else if (!(r.fit.a >= LIMITS.aMin && r.fit.a <= LIMITS.aMax && Math.abs(r.fit.b) <= LIMITS.bAbs)) r.status = "range";
+      else { r.a = round6(r.fit.a); r.b = round6(r.fit.b); }
     }
-    return { value: w > 0 ? s / w : NaN, used: used };
+    return r;
   }
 
-  function evaluate(marks, terms) {
+  function evaluate(marks, cal) {
     var errs = [], per = [];
     marks.forEach(function (mk) {
-      var c = combine(mk.vals, terms);
-      per.push(c.value);
-      if (finite(c.value)) errs.push(c.value - mk.truth);
+      var v = model(mk.vals);
+      var c = finite(v) ? Math.max(0, cal.a * v + cal.b) : NaN;
+      per.push(c);
+      if (finite(c)) errs.push(c - mk.truth);
     });
     var maxAbs = 0;
     errs.forEach(function (e) { maxAbs = Math.max(maxAbs, Math.abs(e)); });
     return { per: per, n: errs.length, rmse: errs.length ? rms(errs) : NaN, maxAbs: maxAbs };
   }
 
-  function validateTerms(terms, points, rmse) {
-    var p = [], wsum = 0;
+  function validateCal(cal, points, rmse) {
+    var p = [];
     if (!(points >= 0 && points <= LIMITS.pointsMax)) p.push("number of marks");
     if (!finite(rmse) || rmse < 0) p.push("RMSE");
-    terms.forEach(function (t, i) {
-      if (!(t.a >= LIMITS.aMin && t.a <= LIMITS.aMax) || !(Math.abs(t.b) <= LIMITS.bAbs) || !(t.w >= 0 && t.w <= LIMITS.wMax)) p.push(SERIES[i].label);
-      wsum += t.w;
-    });
-    if (!(wsum > 0)) p.push("no estimate selected");
+    if (cal.status === "few") p.push("needs at least " + MIN_MARKS + " marks with a distance");
+    else if (cal.status === "range" || !(cal.a >= LIMITS.aMin && cal.a <= LIMITS.aMax) || !(Math.abs(cal.b) <= LIMITS.bAbs)) p.push("scale or offset outside what the DK accepts");
     return p;
   }
 
-  function formatSetCommand(points, rmse, terms) {
-    var parts = ["cal set", String(points), rmse.toFixed(4)];
-    terms.forEach(function (t) { parts.push(t.a.toFixed(6), t.b.toFixed(6), t.w.toFixed(6)); });
-    return parts.join(" ");
+  function formatSetCommand(points, rmse, cal) {
+    return ["cal set", String(points), rmse.toFixed(4), cal.a.toFixed(6), cal.b.toFixed(6)].join(" ");
   }
 
-  function sameRecord(points, rmse, terms, got) {
-    if (!got || got.points !== points || Math.abs(got.rmse - Number(rmse.toFixed(4))) > 1.5e-4 || got.terms.length !== terms.length) return false;
-    for (var i = 0; i < terms.length; i++) {
-      if (Math.abs(got.terms[i].a - terms[i].a) > 2e-6 || Math.abs(got.terms[i].b - terms[i].b) > 2e-6 || Math.abs(got.terms[i].w - terms[i].w) > 2e-6) return false;
-    }
-    return true;
+  function sameRecord(points, rmse, cal, got) {
+    return !!got && got.points === points && Math.abs(got.rmse - Number(rmse.toFixed(4))) <= 1.5e-4 &&
+      Math.abs(got.a - cal.a) <= 2e-6 && Math.abs(got.b - cal.b) <= 2e-6;
   }
 
   var IN = 0.0254, FT = 0.3048;
@@ -434,8 +436,8 @@ var Core = (function () {
   }
 
   return { SERIES: SERIES, LIMITS: LIMITS, MIN_MARKS: MIN_MARKS, DEFAULT_MARKS: DEFAULT_MARKS, distParts: distParts, formatDist: formatDist, parseMarks: parseMarks,
-    parseCS: parseCS, parseCAL: parseCAL, stats: stats, fitSeries: fitSeries, calibrate: calibrate, combine: combine,
-    evaluate: evaluate, validateTerms: validateTerms, formatSetCommand: formatSetCommand, sameRecord: sameRecord, finite: finite };
+    parseCS: parseCS, parseCAL: parseCAL, stats: stats, fitSeries: fitSeries, calibrate: calibrate, combine: combine, model: model,
+    evaluate: evaluate, validateCal: validateCal, formatSetCommand: formatSetCommand, sameRecord: sameRecord, finite: finite };
 })();
 </script>
 
@@ -449,8 +451,7 @@ var Core = (function () {
     tab: "live", system: "metric", sel: 0, dur: 5, showRaw: false, adv: false,
     marks: Core.DEFAULT_MARKS.metric.slice(),
     runs: {}, vis: { i0: true, p0: true, r0: true, i1: true, p1: true, cal: true, pre: true, ideal: true },
-    live: { raw: true, avg: true, kf: true },
-    use: { i0: true, p0: true, r0: true, i1: true, p1: true }
+    live: { raw: true, avg: true, kf: true }
   };
   var samples = [];            // live: { t, v, raw }
   var lastLineAt = 0, lastUsed = null, rec = null, recTimer = null, source = null;
@@ -617,18 +618,17 @@ var Core = (function () {
   }
   async function resetDk() {
     if (!connected()) { $("dkMsg").textContent = "Connect the DK first."; return; }
-    try { setDkCal(await sendCommand("cal clear", { attempts: 3 })); $("dkMsg").textContent = "Stored calibration erased. The DK now reports the plain average of the raw estimates."; }
+    try { setDkCal(await sendCommand("cal clear", { attempts: 3 })); $("dkMsg").textContent = "Stored calibration erased. The DK is back on its built-in corrections."; }
     catch (e) { $("dkMsg").textContent = "Could not reset: " + e.message + "."; }
   }
   function renderDk() {
     var c = dkCal;
     $("dkDot").className = "dot" + (c ? (c.source === "stored" ? " on" : " wait") : "");
-    $("dkText").textContent = !c ? (connected() ? "Reading…" : "Connect the DK to see its calibration") : c.source === "stored" ? "Calibrated · " + c.points + " marks · RMSE " + L(c.rmse) + " " + un() : "Uncalibrated · plain average of the raw estimates";
+    $("dkText").textContent = !c ? (connected() ? "Reading…" : "Connect the DK to see its calibration") : c.source === "stored" ? "Calibrated · " + c.points + " marks · RMSE " + L(c.rmse) + " " + un() : "Default calibration · built-in corrections only";
     var h = "";
     if (c) {
-      h = "<table><thead><tr><th class='l'>Estimate</th><th>Scale</th><th>Offset (" + un() + ")</th><th>Weight</th></tr></thead><tbody>";
-      c.terms.forEach(function (t, i) { h += "<tr><td class='l'><span class='sw' style='background:var(" + SERIES[i].css + ");margin-right:6px'></span>" + SERIES[i].label + "</td><td>" + t.a.toFixed(4) + "</td><td>" + L(t.b, 4) + "</td><td>" + t.w.toFixed(4) + "</td></tr>"; });
-      h += "</tbody></table>";
+      h = "<table><thead><tr><th class='l'></th><th>Scale</th><th>Offset (" + un() + ")</th></tr></thead><tbody>" +
+        "<tr><td class='l'>Correction of the built-in result</td><td>" + c.a.toFixed(4) + "</td><td>" + L(c.b, 4) + "</td></tr></tbody></table>";
     }
     $("dkTerms").innerHTML = h;
   }
@@ -771,8 +771,8 @@ var Core = (function () {
   }
   function recompute() {
     var marks = markData();
-    var cal = Core.calibrate(marks, state.use);
-    var ev = Core.evaluate(marks, cal.terms);
+    var cal = Core.calibrate(marks);
+    var ev = Core.evaluate(marks, cal);
     fitCache = { marks: marks, cal: cal, ev: ev };
   }
 
@@ -818,7 +818,7 @@ var Core = (function () {
   function niceMax(v) { var steps = [0.5, 1, 2, 5], st = 1; for (var i = 0; i < steps.length; i++) { st = steps[i]; if (v / st <= 7) break; } return { max: Math.ceil(v / st) * st, step: st }; }
   function renderLegend() {
     var h = '<button type="button" class="main" data-k="cal" aria-pressed="' + !!state.vis.cal + '"><span class="sw" style="background:var(--ink)"></span>Calibrated (preview)</button>';
-    h += '<button type="button" class="simple-only" data-k="pre" aria-pressed="' + !!state.vis.pre + '"><span class="sw" style="background:var(--bad)"></span>Before calibration (plain average)</button>';
+    h += '<button type="button" class="simple-only" data-k="pre" aria-pressed="' + !!state.vis.pre + '"><span class="sw" style="background:var(--bad)"></span>Before calibration (built-in corrections only)</button>';
     h += '<button type="button" data-k="ideal" aria-pressed="' + !!state.vis.ideal + '"><span class="sw" style="background:repeating-linear-gradient(90deg,var(--accent) 0 5px,transparent 5px 8px);height:3px"></span>Ideal</button>';
     h += SERIES.map(function (s) { return '<button type="button" class="adv-only" data-k="' + s.k + '" aria-pressed="' + !!state.vis[s.k] + '"><span class="sw" style="background:var(' + s.css + ')"></span>' + s.label + " (raw)</button>"; }).join("");
     $("legend").innerHTML = h;
@@ -831,8 +831,7 @@ var Core = (function () {
       if (r.length) lines.push({ css: "var(" + s.css + ")", r: r, w: 1.5, rad: 3, op: 0.6 });
     });
     if (state.vis.pre && !state.adv) {   // in Advanced the individual lines show what it is made of
-      var plain = [1, 1, 1, 1, 1].map(function () { return { a: 1, b: 0, w: 1 }; });
-      var rp = marks.map(function (m) { return { x: m.truth * uf(), y: Core.combine(m.vals, plain).value * uf() }; }).filter(function (p) { return Core.finite(p.y); });
+      var rp = marks.map(function (m) { return { x: m.truth * uf(), y: Core.model(m.vals) * uf() }; }).filter(function (p) { return Core.finite(p.y); });
       if (rp.length) lines.push({ css: "var(--bad)", r: rp, w: 2.75, rad: 4, op: 1, order: 1 });
     }
     if (state.vis.cal) {
@@ -874,41 +873,37 @@ var Core = (function () {
     $("tableBox").innerHTML = "<table><thead><tr><th>Mark</th><th>True (" + un() + ")</th>" + SERIES.map(function (s) { return "<th>" + s.label + "</th>"; }).join("") + "<th>Calibrated</th><th>Error (" + un() + ")</th><th>Samples</th></tr></thead><tbody>" + body + "</tbody></table>";
   }
   function renderFit() {
-    var cal = fitCache.cal, rows = "";
-    cal.series.forEach(function (r, i) {
-      var s = SERIES[i], f = r.fit, can = r.status === "ok";
-      var note = r.status === "few" ? "needs at least " + Core.MIN_MARKS + " marks" : r.status === "range" ? "scale or offset outside what the DK accepts" : "";
-      rows += "<tr><td class='l'><input type='checkbox' data-use='" + s.k + "' aria-label='Use " + s.label + "'" + (r.included ? " checked" : "") + (can ? "" : " disabled") + "></td><td class='l'><span class='sw' style='background:var(" + s.css + ");margin-right:6px'></span>" + s.label + "</td>" +
-        (f ? "<td>" + f.a.toFixed(3) + "</td><td>" + L(f.b, 3) + "</td><td>" + L(f.rmseRaw) + "</td><td>" + L(f.rmseFit) + "</td><td>" + L(f.rmseLoo) + "</td>" : "<td colspan='5' class='l muted'>" + note + "</td>") +
-        "<td>" + (r.included ? r.w.toFixed(3) : "–") + "</td></tr>";
-    });
-    $("fitBox").innerHTML = "<table><thead><tr><th class='l'>Use</th><th class='l'>Estimate</th><th>Scale</th><th>Offset (" + un() + ")</th><th>RMSE raw (" + un() + ")</th><th>RMSE fit (" + un() + ")</th><th>RMSE leave-one-out (" + un() + ")</th><th>Weight</th></tr></thead><tbody>" + rows + "</tbody></table>";
+    var r = fitCache.cal, f = r.fit;
+    var note = r.status === "few" ? "needs at least " + Core.MIN_MARKS + " marks" : r.status === "range" ? "scale or offset outside what the DK accepts" : "";
+    var row = "<tr><td class='l'>Built-in result</td>" +
+      (f ? "<td>" + f.a.toFixed(3) + "</td><td>" + L(f.b, 3) + "</td><td>" + L(f.rmseRaw) + "</td><td>" + L(f.rmseFit) + "</td><td>" + L(f.rmseLoo) + "</td>" : "<td colspan='5' class='l muted'>" + note + "</td>") + "</tr>";
+    $("fitBox").innerHTML = "<table><thead><tr><th class='l'>Line</th><th>Scale</th><th>Offset (" + un() + ")</th><th>RMSE built-in (" + un() + ")</th><th>RMSE fit (" + un() + ")</th><th>RMSE leave-one-out (" + un() + ")</th></tr></thead><tbody>" + row + "</tbody></table>";
     updateApply();
   }
   function payload() {
     var cal = fitCache.cal, ev = fitCache.ev, points = fitCache.marks.length;
-    var problems = Core.validateTerms(cal.terms, points, ev.rmse);
+    var problems = Core.validateCal(cal, points, ev.rmse);
     if (!fitCache.marks.length) problems = ["no marks recorded"];
-    return { terms: cal.terms, points: points, rmse: ev.rmse, problems: problems };
+    return { cal: cal, points: points, rmse: ev.rmse, problems: problems };
   }
   function updateApply() {
     if (!fitCache) return;
     var p = payload(), ev = fitCache.ev;
     $("applySummary").textContent = p.problems.length
       ? "Not ready to write: " + p.problems.join(", ") + "."
-      : "Will write " + p.points + " marks, combined RMSE " + L(ev.rmse) + " " + un() + ", largest error " + L(ev.maxAbs) + " " + un() + ", using " + fitCache.cal.series.filter(function (r) { return r.included; }).length + " of 5 estimates.";
+      : "Will write " + p.points + " marks, RMSE " + L(ev.rmse) + " " + un() + ", largest error " + L(ev.maxAbs) + " " + un() + ".";
     $("btnWrite").disabled = p.problems.length > 0 || !connected();
     $("btnWrite").title = connected() ? "" : "Connect the DK first";
   }
   async function writeCalibration() {
     var p = payload(), msg = $("applyMsg");
     if (p.problems.length) return;
-    var cmd = Core.formatSetCommand(p.points, p.rmse, p.terms);
+    var cmd = Core.formatSetCommand(p.points, p.rmse, p.cal);
     msg.className = "msg"; msg.textContent = "Writing to the DK …";
     $("btnWrite").disabled = true;
     try {
-      await sendCommand(cmd, { attempts: 3, accept: function (r) { return Core.sameRecord(p.points, p.rmse, p.terms, r); } });
-      var back = await sendCommand("cal get", { attempts: 3, accept: function (r) { return Core.sameRecord(p.points, p.rmse, p.terms, r); } });
+      await sendCommand(cmd, { attempts: 3, accept: function (r) { return Core.sameRecord(p.points, p.rmse, p.cal, r); } });
+      var back = await sendCommand("cal get", { attempts: 3, accept: function (r) { return Core.sameRecord(p.points, p.rmse, p.cal, r); } });
       setDkCal(back);
       msg.className = "msg good"; msg.textContent = "Stored on the DK and read back correctly. It is kept across resets. Switch to Live to see the calibrated distance.";
     } catch (e) {
@@ -977,12 +972,12 @@ var Core = (function () {
   $("sImp").onclick = function () { setSystem("imperial"); }; $("sMet").onclick = function () { setSystem("metric"); };
   $("dur").onchange = function () { state.dur = Math.max(1, Math.min(60, parseFloat($("dur").value) || 5)); save(); };
   $("pts").onchange = parseMarksField;
+  $("btnResetMarks").onclick = function () { state.marks = Core.DEFAULT_MARKS[state.system].slice(); state.sel = 0; $("recMsg").textContent = "Hold the tag still, then press Record (or Space)."; save(); renderCal(); };
   $("btnPrev").onclick = function () { state.sel = Math.max(0, state.sel - 1); renderTarget(); };
   $("btnNext").onclick = function () { state.sel = Math.min(state.marks.length - 1, state.sel + 1); renderTarget(); };
   $("btnRec").onclick = startRec;
   $("pointStrip").onclick = function (e) { var b = e.target.closest("button[data-i]"); if (b) { state.sel = +b.dataset.i; renderTarget(); } };
   $("legend").onclick = function (e) { var b = e.target.closest("button[data-k]"); if (b) { state.vis[b.dataset.k] = !state.vis[b.dataset.k]; save(); renderLegend(); renderChart(); } };
-  $("fitBox").onchange = function (e) { var k = e.target.getAttribute("data-use"); if (k) { state.use[k] = e.target.checked; save(); recompute(); renderChart(); renderTable(); renderFit(); } };
   $("btnWrite").onclick = writeCalibration;
   $("btnSummary").onclick = function () { doExport("summary"); };
   $("btnRaw").onclick = function () { doExport("raw"); };

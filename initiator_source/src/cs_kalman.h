@@ -1,8 +1,8 @@
 /** @file
  *  @brief Motion-aware Kalman filter for the Channel Sounding distance.
  *
- *  Plain C with no operating-system dependencies, so the same code runs on the DK and in the host
- *  test (host_test/). It is a direct port of analysis/csimu/filters/kalman.py: keep the two in sync.
+ *  Plain C with no operating-system dependencies, so it can also be compiled and tested on a host. It is a
+ *  direct port of the Python filter used for the offline analysis (not part of this repository).
  *
  *  State x = [range (m), range rate (m/s)], constant-velocity model, 2x2 covariance.
  *    predict  The process noise follows the Tag's motion, measured by the Tag's IMU: low while it
@@ -10,6 +10,8 @@
  *    update   One distance measurement per CS result. The measurement noise grows with range
  *             (multipath gets worse) and while the Tag moves. A measurement that disagrees with the
  *             prediction is trusted less, and after CS_KF_RELOCK_N in a row the filter jumps to it.
+ *    fade     After each update the speed estimate is multiplied by max(0, 1 - dt / CS_KF_V_TAU_S), so the
+ *             range does not keep running past the Tag's real position when it stops.
  *    still    While the IMU says the Tag is still, a zero-velocity update pulls the rate to zero.
  *
  *  Motion level: max(std of |accel| / CS_KF_ACC_THRESH_G, rms of |gyro| / CS_KF_GYR_THRESH_DPS)
@@ -23,11 +25,12 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-/* Tuned on recorded runs (analysis/). Change them together with kalman.py. */
-#define CS_KF_SIGMA_Z		0.08f	/* m, measurement noise at 0 m */
-#define CS_KF_SIGMA_REL		0.10f	/* extra measurement noise per meter of range */
-#define CS_KF_Z_MOVE_SCALE	4.0f	/* measurement noise multiplier while moving */
-#define CS_KF_Q_STILL		0.05f	/* process noise (m^2/s^3) while still */
+/* Tuned on recorded runs in the offline analysis. */
+#define CS_KF_SIGMA_Z		0.10f	/* m, measurement noise at 0 m */
+#define CS_KF_SIGMA_REL		0.07f	/* extra measurement noise per meter of range */
+#define CS_KF_Z_MOVE_SCALE	1.0f	/* measurement noise multiplier while moving */
+#define CS_KF_V_TAU_S		0.3f	/* s, time constant of the speed estimate fading (0 = off) */
+#define CS_KF_Q_STILL		0.3f	/* process noise (m^2/s^3) while still */
 #define CS_KF_Q_MOVE		2.0f	/* process noise (m^2/s^3) while moving */
 #define CS_KF_SIGMA_V_STILL	0.03f	/* m/s, zero-velocity measurement noise */
 #define CS_KF_ACC_THRESH_G	0.03f	/* accel activity (g) that counts as level 1 */

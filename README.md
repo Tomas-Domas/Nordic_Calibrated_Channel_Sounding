@@ -39,13 +39,13 @@ Optionally, you can clone this repo (hex files built with NCS v3.5.0-preview5 in
     - Press the **Calibrate** button to switch to the calibration screen. 
     - Using the tape measure as reference, place the DK's antenna (the edge with the Nordic logo) at the 0 point. Then, for each calibration point listed on the app, position the tag that distance away from the DK. Press **Record** and keep it still until it shows **Saved**. 
     - Once 4 or more points have been recorded, press **Write calibration to DK**. The app should output a success message, and the **Live** view will now show calibrated readings.
-    - **Reset to uncalibrated** clears the stored calibration.
+    - **Reset to default calibration** clears the stored calibration; the DK goes back to its built-in corrections only.
     - Redo the calibration if the setup or environment changes.
 
     Note: A minimum of 4 calibration distances are needed, but not all the distances listed need to be used. You can use the arrows to select which ones you would like to use or skip, or select custom distances by enabling the Advanced options.
 
 4. **Advanced**
-    - The **Advanced** checkbox at the top shows extra readouts and options: the individual measurement channels, custom calibration distances, seconds per calibration reading, choosing which measurement channels go into the calibration, and raw CSV export.
+    - The **Advanced** checkbox at the top shows extra readouts and options: the individual measurement channels, custom calibration distances, seconds per calibration reading, and raw CSV export.
 
 ## How it works
 
@@ -55,11 +55,11 @@ This demo is built on top of the Channel Sounding samples available through the 
 
 **Initiator**: Expanded version of [Channel Sounding Initiator with Ranging Requestor](https://nrfconnectdocs.nordicsemi.com/ncs/latest/nrf/samples/bluetooth/channel_sounding/ras_initiator/README.html). Source code in [initiator_source](initiator_source/).
 
-- Uses both tag antennas and combines five measurements (Path 0's IFFT, phase slope, and RTT; Path 1's IFFT and phase slope) into the final calibrated value.
-- Each separate measurement gets a linear correction (`a * value + b`, clamped at 0) and a weight. The final result is then the weighted average.
-- With no calibration stored, the result is the mean of the five measurements.
+- Uses both tag antennas and four measurements: the IFFT and phase-slope distances of each path (the RTT distance is still logged but not used).
+- The IFFT estimates share one built-in linear correction and the phase-slope estimates another (`a * value + b`, the same for both antenna paths). The result is `(i + w * s) / (1 + w)`, where `i` is the mean of the two corrected IFFT distances, `s` the mean of the two corrected phase-slope distances and `w = max(0, 1 - |i - s| / 1.5 m)`. The phase slope is very accurate at short range but fails at long range and in multipath, so it only counts while it agrees with the IFFT distance, and its weight fades out smoothly. A last, gentle bend takes some of the over-reading out of results between about 0.4 and 3.5 m, which a desk or table surface causes ([cs_model.c](initiator_source/src/cs_model.c)).
+- The calibration is one more line on that result (`a * result + b`, two numbers stored in non-volatile memory). With none stored it is the identity. The built-in corrections were fitted on recordings in five environments (outdoors, a hallway, a corner of a living room, a bedroom bed and desk), and checked on others. On those the model is within about 0.3 m RMS in clean settings (outdoors, a hallway, a bedroom desk and bed, a room corner) but reads 1 to 2 m long near a floor or in a kitchen with metal appliances, where reflections dominate; a calibration on site only helps partly there.
 - A Zephyr shell allows for reading, writing and clearing the calibration, which is stored in non-volatile memory and survives a reset.
-- **IMU filter.** The Tag's IMU (see [reflector_source](reflector_source/)) tells the DK when the Tag moves. The calibrated result then goes through a small Kalman filter ([cs_kalman.c](initiator_source/src/cs_kalman.c)) that smooths hard while the Tag is still and follows quickly while it moves. The web app shows this filtered distance. With a stock reflector (no IMU) the filter is skipped and the plain calibrated result is reported. Set `CONFIG_CS_FILTER=n` to turn it off. The filter was developed and tested offline with the tools in [analysis](analysis/).
+- **IMU filter.** The Tag's IMU (see [reflector_source](reflector_source/)) tells the DK when the Tag moves. The calibrated result then goes through a small Kalman filter ([cs_kalman.c](initiator_source/src/cs_kalman.c)) that smooths hard while the Tag is still and follows quickly while it moves. The web app shows this filtered distance. With a stock reflector (no IMU) the filter is skipped and the plain calibrated result is reported. Set `CONFIG_CS_FILTER=n` to turn it off. The filter and the model were developed and tested offline on recorded data (the analysis tools are not part of this repository).
 
 ## Build from source
 
@@ -80,9 +80,9 @@ These Zephyr shell commands are called in the background by the web app, and don
 | Command | Action |
 | --- | --- |
 | `cal get` | Print the active calibration |
-| `cal set <points> <rmse_m> <a b w x5>` | Validate, store and activate |
-| `cal clear` | Erase it and use the plain average |
+| `cal set <points> <rmse_m> <a> <b>` | Validate, store and activate: result = `a` * built-in result + `b` |
+| `cal clear` | Erase it and use the built-in corrections |
 
-Estimate order: IFFT p0, phase slope p0, RTT p0, IFFT p1, phase slope p1.
+The `CS` line lists the raw estimates in the order IFFT p0, phase slope p0, RTT p0, IFFT p1, phase slope p1.
 
 Each result is logged as `CS,<five raw estimates in m>,<result>,<number used>,<filtered>,<avg5>`. `nan` marks a missing estimate. `result` is the calibrated distance with no smoothing, `filtered` is the same value after the IMU filter (equal to `result` when there is no IMU data) and `avg5` is the plain average of the last 5 results. The Live view of the web app can show any of the three. Older firmware has no last two fields.

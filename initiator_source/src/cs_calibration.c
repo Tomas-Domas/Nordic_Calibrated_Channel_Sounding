@@ -10,50 +10,53 @@
 #include <zephyr/logging/log.h>
 
 #include "cs_calibration.h"
+#include "cs_model.h"
 
 LOG_MODULE_REGISTER(cs_cal, LOG_LEVEL_INF);
 
 #define CS_CAL_SETTINGS_ROOT "cs_cal"
 #define CS_CAL_SETTINGS_KEY  "rec"
 #define CS_CAL_SETTINGS_PATH CS_CAL_SETTINGS_ROOT "/" CS_CAL_SETTINGS_KEY
-#define CS_CAL_RECORD_VERSION 2U
+#define CS_CAL_RECORD_VERSION 3U
 
 /* Limits that reject coefficients which cannot come from a real fit. */
 #define CS_CAL_A_MIN    0.05f
 #define CS_CAL_A_MAX    5.0f
 #define CS_CAL_B_ABS_MAX 20.0f
-#define CS_CAL_W_MAX    1000.0f
 #define CS_CAL_POINTS_MAX 10000U
-
-struct cs_cal_term {
-	float a;
-	float b;
-	float w;
-};
 
 /* Layout stored in non-volatile memory. All members are 4 bytes wide, so there is no padding. */
 struct cs_cal_record {
 	uint32_t version;
 	uint32_t points;
 	float rmse_m;
-	struct cs_cal_term term[CS_CAL_NUM_SERIES];
+	float a;
+	float b;
 	uint32_t crc;
 };
 
-/* Default: no calibration. Every estimate passes through unchanged and all estimates have the
- * same weight, so the result is the plain average of the raw estimates.
+/* The built-in corrections: one line for the IFFT estimates and one for the phase-slope estimates (the same
+ * for both antenna paths), fitted on recordings in several environments. The RTT estimate is not used
+ * (w = 0). The web app adds one more line on top of the result.
  */
+#define IFFT_TERM {1.011500f, -0.868600f, 1.0f}
+#define PHASE_SLOPE_TERM {0.840300f, -1.023900f, 1.0f}
+
+static const struct cs_model_term builtin[CS_CAL_NUM_SERIES] = {
+	[CS_CAL_IFFT_P0] = IFFT_TERM,
+	[CS_CAL_PHASE_SLOPE_P0] = PHASE_SLOPE_TERM,
+	[CS_CAL_RTT_P0] = {1.0f, 0.0f, 0.0f},
+	[CS_CAL_IFFT_P1] = IFFT_TERM,
+	[CS_CAL_PHASE_SLOPE_P1] = PHASE_SLOPE_TERM,
+};
+
+/* Default: no calibration on top of the built-in corrections. */
 static const struct cs_cal_record default_record = {
 	.version = CS_CAL_RECORD_VERSION,
 	.points = 0,
 	.rmse_m = 0.0f,
-	.term = {
-		[CS_CAL_IFFT_P0] = {1.0f, 0.0f, 1.0f},
-		[CS_CAL_PHASE_SLOPE_P0] = {1.0f, 0.0f, 1.0f},
-		[CS_CAL_RTT_P0] = {1.0f, 0.0f, 1.0f},
-		[CS_CAL_IFFT_P1] = {1.0f, 0.0f, 1.0f},
-		[CS_CAL_PHASE_SLOPE_P1] = {1.0f, 0.0f, 1.0f},
-	},
+	.a = 1.0f,
+	.b = 0.0f,
 };
 
 static K_MUTEX_DEFINE(cal_lock);
@@ -67,25 +70,9 @@ static uint32_t record_crc(const struct cs_cal_record *rec)
 
 static bool record_is_valid(const struct cs_cal_record *rec)
 {
-	float w_sum = 0.0f;
-
-	if (rec->version != CS_CAL_RECORD_VERSION || rec->points > CS_CAL_POINTS_MAX ||
-	    !isfinite(rec->rmse_m) || rec->rmse_m < 0.0f) {
-		return false;
-	}
-
-	for (int i = 0; i < CS_CAL_NUM_SERIES; i++) {
-		const struct cs_cal_term *t = &rec->term[i];
-
-		if (!isfinite(t->a) || !isfinite(t->b) || !isfinite(t->w) ||
-		    t->a < CS_CAL_A_MIN || t->a > CS_CAL_A_MAX || fabsf(t->b) > CS_CAL_B_ABS_MAX ||
-		    t->w < 0.0f || t->w > CS_CAL_W_MAX) {
-			return false;
-		}
-		w_sum += t->w;
-	}
-
-	return w_sum > 0.0f;
+	return rec->version == CS_CAL_RECORD_VERSION && rec->points <= CS_CAL_POINTS_MAX &&
+	       isfinite(rec->rmse_m) && rec->rmse_m >= 0.0f && isfinite(rec->a) && isfinite(rec->b) &&
+	       rec->a >= CS_CAL_A_MIN && rec->a <= CS_CAL_A_MAX && fabsf(rec->b) <= CS_CAL_B_ABS_MAX;
 }
 
 static int settings_set_cb(const char *name, size_t len, settings_read_cb read_cb, void *cb_arg)
@@ -148,55 +135,24 @@ int cs_cal_init(void)
 float cs_cal_apply(const float measured[CS_CAL_NUM_SERIES], uint8_t *used)
 {
 	struct cs_cal_record cal;
-	float sum = 0.0f;
-	float w_sum = 0.0f;
-
-	*used = 0;
+	float result = cs_model_combine(measured, builtin, used);
 
 	k_mutex_lock(&cal_lock, K_FOREVER);
 	cal = active;
 	k_mutex_unlock(&cal_lock);
 
-	for (int i = 0; i < CS_CAL_NUM_SERIES; i++) {
-		const struct cs_cal_term *t = &cal.term[i];
-
-		if (!isfinite(measured[i]) || t->w <= 0.0f) {
-			continue;
-		}
-
-		float value = t->a * measured[i] + t->b;
-
-		/* A distance cannot be negative: clamp each value before it is averaged. */
-		if (value < 0.0f) {
-			value = 0.0f;
-		}
-
-		sum += t->w * value;
-		w_sum += t->w;
-		(*used)++;
-	}
-
-	return w_sum > 0.0f ? sum / w_sum : NAN;
+	/* A distance cannot be negative. */
+	return isfinite(result) ? fmaxf(0.0f, cal.a * result + cal.b) : NAN;
 }
 
 /* Machine-readable calibration line:
- * CAL,<source>,<points>,<rmse_m>,<a0>,<b0>,<w0>,...,<a4>,<b4>,<w4>
+ * CAL,<source>,<points>,<rmse_m>,<a>,<b>
  */
 static void print_record(const struct shell *sh, const struct cs_cal_record *rec,
 			 bool stored)
 {
-	/* One buffer and one shell_print() call, so a log message cannot land in the middle. */
-	char line[200];
-	int len = snprintk(line, sizeof(line), "CAL,%s,%u,%.4f", stored ? "stored" : "default",
-			   (unsigned int)rec->points, (double)rec->rmse_m);
-
-	for (int i = 0; i < CS_CAL_NUM_SERIES && len > 0 && len < (int)sizeof(line); i++) {
-		len += snprintk(&line[len], sizeof(line) - len, ",%.6f,%.6f,%.6f",
-				(double)rec->term[i].a, (double)rec->term[i].b,
-				(double)rec->term[i].w);
-	}
-
-	shell_print(sh, "%s", line);
+	shell_print(sh, "CAL,%s,%u,%.4f,%.6f,%.6f", stored ? "stored" : "default",
+		    (unsigned int)rec->points, (double)rec->rmse_m, (double)rec->a, (double)rec->b);
 }
 
 static int cmd_cal_get(const struct shell *sh, size_t argc, char **argv)
@@ -231,7 +187,7 @@ static bool parse_float(const char *str, float *out)
 	return true;
 }
 
-/* cal set <points> <rmse_m> <a0> <b0> <w0> ... <a3> <b3> <w3> */
+/* cal set <points> <rmse_m> <a> <b> */
 static int cmd_cal_set(const struct shell *sh, size_t argc, char **argv)
 {
 	struct cs_cal_record rec = {.version = CS_CAL_RECORD_VERSION};
@@ -239,20 +195,12 @@ static int cmd_cal_set(const struct shell *sh, size_t argc, char **argv)
 	int err;
 
 	if (!parse_float(argv[1], &points) || points < 0.0f ||
-	    points > (float)CS_CAL_POINTS_MAX || !parse_float(argv[2], &rec.rmse_m)) {
-		shell_error(sh, "ERR,bad points or rmse");
+	    points > (float)CS_CAL_POINTS_MAX || !parse_float(argv[2], &rec.rmse_m) ||
+	    !parse_float(argv[3], &rec.a) || !parse_float(argv[4], &rec.b)) {
+		shell_error(sh, "ERR,bad number");
 		return -EINVAL;
 	}
 	rec.points = (uint32_t)points;
-
-	for (int i = 0; i < CS_CAL_NUM_SERIES; i++) {
-		if (!parse_float(argv[3 + 3 * i], &rec.term[i].a) ||
-		    !parse_float(argv[4 + 3 * i], &rec.term[i].b) ||
-		    !parse_float(argv[5 + 3 * i], &rec.term[i].w)) {
-			shell_error(sh, "ERR,bad number in term %d", i);
-			return -EINVAL;
-		}
-	}
 
 	if (!record_is_valid(&rec)) {
 		shell_error(sh, "ERR,coefficients out of range");
@@ -307,9 +255,8 @@ SHELL_STATIC_SUBCMD_SET_CREATE(
 	SHELL_CMD_ARG(get, NULL, "Print the active calibration", cmd_cal_get, 1, 0),
 	SHELL_CMD_ARG(set, NULL,
 		      "Validate, store and activate a calibration:\n"
-		      "set <points> <rmse_m> <a b w> for ifft_p0, phase_slope_p0, rtt_p0, "
-		      "ifft_p1, phase_slope_p1",
-		      cmd_cal_set, 3 + 3 * CS_CAL_NUM_SERIES, 0),
+		      "set <points> <rmse_m> <a> <b>, result = a * built-in result + b",
+		      cmd_cal_set, 5, 0),
 	SHELL_CMD_ARG(clear, NULL, "Erase the stored calibration and use the defaults",
 		      cmd_cal_clear, 1, 0),
 	SHELL_SUBCMD_SET_END);
